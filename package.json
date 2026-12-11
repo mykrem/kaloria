@@ -1,0 +1,58 @@
+{
+  "name": "kaloria",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted étel-analizátor és kalóriakövető PWA (Raspberry Pi, Docker, Grok, passkey)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/server & npm run dev --workspace apps/web",
+    "dev:server": "npm run dev --workspace apps/server",
+    "dev:web": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web && npm run build --workspace apps/server",
+    "start": "node apps/server/dist/server.js",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "secrets": "secretlint \"**/*\"",
+    "db:generate": "npm run db:generate --workspace apps/server",
+    "prepare": "husky || true"
+  },
+  "lint-staged": {
+    "*": "secretlint --maskSecrets",
+    "*.{ts,tsx,js,mjs,cjs}": "eslint --max-warnings 0",
+    "*.{ts,tsx,js,mjs,cjs,json,md,css,html,yml,yaml}": "prettier --check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
+    "secretlint": "^14.1.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "better-sqlite3": false
+  }
+}

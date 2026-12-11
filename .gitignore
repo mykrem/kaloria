@@ -1,0 +1,39 @@
+# Függőségek, build
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Titkok – SOHA ne kerüljön a repóba
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Adatok, mentések, feltöltések
+data/
+backups/
+uploads/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+npm-debug.log*
+
+# Claude Code helyi beállítások
+.claude/settings.local.json

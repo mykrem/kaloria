@@ -1,0 +1,10 @@
+dist
+dev-dist
+node_modules
+package-lock.json
+apps/server/drizzle
+playwright-report
+test-results
+data
+backups
+*.sh
