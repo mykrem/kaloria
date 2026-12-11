@@ -8,25 +8,31 @@ export interface Settings {
   registrationMode: RegistrationMode;
   /** felhasználónkénti napi AI-hívás limit alapértéke */
   aiDailyLimit: number;
-  /** a globális xAI kulcs titkosítva (felülírja az env-et) */
-  xaiKeyEnc: string | null;
-  grokVisionModel: string | null;
-  grokTextModel: string | null;
-  /** USD / 1M token – becsült költséghez */
+  /** a globális Groq-kulcs titkosítva (felülírja az env-et) */
+  aiKeyEnc: string | null;
+  aiVisionModel: string | null;
+  aiTextModel: string | null;
+  /** USD / 1M token – becsült költséghez (szöveges modell) */
   aiPriceInput: number;
   aiPriceOutput: number;
-  /** a felhasználók megadhatnak-e saját xAI kulcsot */
+  /** USD / 1M token – vision modell */
+  aiPriceVisionInput: number;
+  aiPriceVisionOutput: number;
+  /** a felhasználók megadhatnak-e saját Groq-kulcsot */
   allowUserKeys: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   registrationMode: 'invite',
   aiDailyLimit: 40,
-  xaiKeyEnc: null,
-  grokVisionModel: null,
-  grokTextModel: null,
-  aiPriceInput: 2,
-  aiPriceOutput: 6,
+  aiKeyEnc: null,
+  aiVisionModel: null,
+  aiTextModel: null,
+  // Groq-árlista (2026-12): openai/gpt-oss-120b, ill. qwen/qwen3.8-27b
+  aiPriceInput: 0.33,
+  aiPriceOutput: 0.71,
+  aiPriceVisionInput: 0.8,
+  aiPriceVisionOutput: 4,
   allowUserKeys: true,
 };
 

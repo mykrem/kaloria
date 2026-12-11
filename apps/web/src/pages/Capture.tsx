@@ -147,7 +147,7 @@ export function CapturePage() {
 
       {st && !st.configured && (
         <Alert tone="info" title="Az AI-funkciók nincsenek beállítva">
-          Az adminisztrátor az Admin → AI menüben adhat meg xAI API-kulcsot.{' '}
+          Az adminisztrátor az Admin → AI menüben adhat meg Groq API-kulcsot.{' '}
           <Link to="/kereses" className="font-medium underline">
             Keresés vagy kézi rögzítés →
           </Link>

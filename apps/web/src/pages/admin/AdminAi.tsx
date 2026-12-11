@@ -18,6 +18,8 @@ interface AiAdmin {
   aiDailyLimit: number;
   aiPriceInput: number;
   aiPriceOutput: number;
+  aiPriceVisionInput: number;
+  aiPriceVisionOutput: number;
   allowUserKeys: boolean;
 }
 interface Usage {
@@ -47,7 +49,7 @@ export function AdminAiSection() {
     queryFn: () => api<Usage>('/admin/ai/usage'),
   });
   const [key, setKey] = useState('');
-  const [form, setForm] = useState({ vision: '', text: '', limit: '', pin: '', pout: '' });
+  const [form, setForm] = useState({ vision: '', text: '', limit: '', pin: '', pout: '', vin: '', vout: '' });
   const [allowUser, setAllowUser] = useState(true);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -60,6 +62,8 @@ export function AdminAiSection() {
       limit: String(d.aiDailyLimit),
       pin: String(d.aiPriceInput).replace('.', ','),
       pout: String(d.aiPriceOutput).replace('.', ','),
+      vin: String(d.aiPriceVisionInput).replace('.', ','),
+      vout: String(d.aiPriceVisionOutput).replace('.', ','),
     });
     setAllowUser(d.allowUserKeys);
   }, [q.data]);
@@ -91,7 +95,7 @@ export function AdminAiSection() {
       <Card className="space-y-3">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-brand-600" aria-hidden />
-          <p className="flex-1 font-medium">xAI API-kulcs</p>
+          <p className="flex-1 font-medium">Groq API-kulcs</p>
           {d.configured ? (
             <Badge tone="brand">
               {d.source === 'env' ? 'környezeti változóból' : 'beállítva'} · {d.masked}
@@ -157,18 +161,32 @@ export function AdminAiSection() {
           />
           <div />
           <Field
-            label="Ár: bemenet"
+            label="Szöveges ár: bemenet"
             inputMode="decimal"
             suffix="$/1M"
             value={form.pin}
             onChange={(e) => setForm({ ...form, pin: e.target.value })}
           />
           <Field
-            label="Ár: kimenet"
+            label="Szöveges ár: kimenet"
             inputMode="decimal"
             suffix="$/1M"
             value={form.pout}
             onChange={(e) => setForm({ ...form, pout: e.target.value })}
+          />
+          <Field
+            label="Vision ár: bemenet"
+            inputMode="decimal"
+            suffix="$/1M"
+            value={form.vin}
+            onChange={(e) => setForm({ ...form, vin: e.target.value })}
+          />
+          <Field
+            label="Vision ár: kimenet"
+            inputMode="decimal"
+            suffix="$/1M"
+            value={form.vout}
+            onChange={(e) => setForm({ ...form, vout: e.target.value })}
           />
         </div>
         <label className="flex items-center gap-3 text-sm">
@@ -178,7 +196,7 @@ export function AdminAiSection() {
             checked={allowUser}
             onChange={(e) => setAllowUser(e.target.checked)}
           />
-          A felhasználók megadhatnak saját xAI-kulcsot (arra nem vonatkozik a napi limit)
+          A felhasználók megadhatnak saját Groq-kulcsot (arra nem vonatkozik a napi limit)
         </label>
         <Button
           block
@@ -190,6 +208,8 @@ export function AdminAiSection() {
               aiDailyLimit: parseNum(form.limit) ?? d.aiDailyLimit,
               aiPriceInput: parseNum(form.pin) ?? d.aiPriceInput,
               aiPriceOutput: parseNum(form.pout) ?? d.aiPriceOutput,
+              aiPriceVisionInput: parseNum(form.vin) ?? d.aiPriceVisionInput,
+              aiPriceVisionOutput: parseNum(form.vout) ?? d.aiPriceVisionOutput,
               allowUserKeys: allowUser,
             })
           }
@@ -238,7 +258,7 @@ export function AdminAiSection() {
             </table>
           )}
           <p className="px-4 pb-3 text-xs text-muted">
-            Becslés a megadott tokenárak alapján; a saját kulcsos hívások díját az xAI a felhasználónak
+            Becslés a megadott tokenárak alapján; a saját kulcsos hívások díját a Groq a felhasználónak
             számlázza.
           </p>
         </Card>

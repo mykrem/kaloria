@@ -5,7 +5,7 @@ import { csrf, makeApp } from './helpers.js';
 let app: FastifyInstance;
 beforeAll(async () => {
   // hamis tesztértékek
-  app = await makeApp({ XAI_API_KEY: 'xai-env-kulcs-1234567890abcdef', USDA_API_KEY: 'usda-titok-123' }); // gitleaks:allow
+  app = await makeApp({ GROQ_API_KEY: 'gsk_env_kulcs_1234567890abcdef', USDA_API_KEY: 'usda-titok-123' }); // gitleaks:allow
 });
 afterAll(async () => {
   await app.close();
@@ -28,7 +28,7 @@ describe('biztonsági fejlécek', () => {
 
   it('a health végpont nem szivárogtat titkot', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/health' });
-    expect(r.body).not.toContain('xai-');
+    expect(r.body).not.toContain('gsk_');
     expect(r.body).not.toContain('usda-titok');
     expect(r.json()).toMatchObject({ status: 'ok', ai: true });
   });

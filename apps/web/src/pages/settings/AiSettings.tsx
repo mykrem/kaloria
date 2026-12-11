@@ -7,7 +7,7 @@ import { Alert, Button, Card, Field } from '../../components/ui';
 import { useToast } from '../../components/toast';
 import { useSetMe, useMe } from '../../auth/useAuth';
 
-/** Felhasználói AI-beállítások: képek tárolása, saját xAI-kulcs. */
+/** Felhasználói AI-beállítások: képek tárolása, saját Groq-kulcs. */
 export function AiSettings() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -49,7 +49,7 @@ export function AiSettings() {
           {!st.configured
             ? 'Az AI-funkciók nincsenek beállítva.'
             : st.ownKey
-              ? 'Saját xAI-kulcsot használsz – nincs napi limit.'
+              ? 'Saját Groq-kulcsot használsz – nincs napi limit.'
               : `Ma ${num(st.usedToday)} / ${num(st.limit)} AI-elemzést használtál.`}
         </p>
       )}
@@ -71,7 +71,9 @@ export function AiSettings() {
         <div className="space-y-2">
           <Field
             label={
-              own.data?.hasOwnKey ? `Saját xAI-kulcs (${own.data.masked})` : 'Saját xAI-kulcs (nem kötelező)'
+              own.data?.hasOwnKey
+                ? `Saját Groq-kulcs (${own.data.masked})`
+                : 'Saját Groq-kulcs (nem kötelező)'
             }
             type="password"
             autoComplete="off"

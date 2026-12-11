@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 
 /**
- * Mock xAI (Responses API): a szerver valódi Grok-kliense fut, csak a felhő helyett ez válaszol.
+ * Mock Groq (Chat Completions API): a szerver valódi Groq-kliense fut, csak a felhő helyett ez válaszol.
  * A séma neve alapján ad étel- vagy címkeelemzést.
  */
 const MEAL = {
@@ -74,9 +74,10 @@ const mock = createServer((req, res) => {
   req.on('data', (c) => (body += c));
   req.on('end', () => {
     res.setHeader('content-type', 'application/json');
-    if (req.url?.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'grok-4.7' }] }));
+    if (req.url?.endsWith('/models'))
+      return res.end(JSON.stringify({ data: [{ id: 'qwen/qwen3.8-27b' }, { id: 'openai/gpt-oss-120b' }] }));
     const j = JSON.parse(body || '{}');
-    const name = j.text?.format?.name;
+    const name = j.response_format?.json_schema?.name;
     const out =
       name === 'label_analysis'
         ? LABEL
@@ -91,15 +92,17 @@ const mock = createServer((req, res) => {
             : MEAL;
     res.end(
       JSON.stringify({
-        output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(out) }] }],
-        usage: { input_tokens: 1200, output_tokens: 250 },
+        choices: [
+          { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(out) } },
+        ],
+        usage: { prompt_tokens: 1200, completion_tokens: 250, total_tokens: 1450 },
       }),
     );
   });
 });
 await new Promise((r) => mock.listen(0, '127.0.0.1', r));
-process.env.XAI_API_KEY = 'xai-e2e-mock-kulcs-0123456789';
-process.env.XAI_BASE_URL = `http://127.0.0.1:${mock.address().port}/v1`;
+process.env.GROQ_API_KEY = 'gsk_e2e_mock_kulcs_0123456789';
+process.env.GROQ_BASE_URL = `http://127.0.0.1:${mock.address().port}/openai/v1`;
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'kaloria-e2e-'));
 process.env.BACKUP_DIR = join(process.env.DATA_DIR, 'backups');

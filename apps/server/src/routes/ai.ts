@@ -80,16 +80,16 @@ const ImageBody = z.object({
 });
 
 export async function aiRoutes(app: FastifyInstance) {
-  const grok = app.grok;
+  const llm = app.ai;
   const db = app.db;
   const pre = { preHandler: app.requireUser };
   const aiLimit = { rateLimit: { max: 20, timeWindow: '1 minute' } };
 
   // fordítás az USDA-kereséshez (olcsó szöveges hívás, limitbe nem számít)
   app.foods.setTranslator(async (q) => {
-    if (!grok.globalKey()) return null;
+    if (!llm.globalKey()) return null;
     try {
-      const r = await grok.call({
+      const r = await llm.call({
         kind: 'translate',
         userId: null,
         system:
@@ -97,7 +97,8 @@ export async function aiRoutes(app: FastifyInstance) {
         text: q.slice(0, 100),
         schema: TranslationSchema,
         schemaName: 'translation',
-        maxOutputTokens: 60,
+        maxOutputTokens: 600,
+        reasoning: 'low',
         skipLimit: true,
         timeoutMs: 8000,
       });
@@ -122,13 +123,13 @@ export async function aiRoutes(app: FastifyInstance) {
 
   app.get('/api/ai/status', pre, async (req): Promise<AiStatus> => {
     const uid = req.user!.id;
-    const key = grok.keyFor(uid);
+    const key = llm.keyFor(uid);
     return {
       configured: Boolean(key),
       ownKey: Boolean(key?.ownKey),
       allowUserKeys: app.settings.get('allowUserKeys'),
-      limit: grok.limitFor(uid),
-      usedToday: grok.usedToday(uid),
+      limit: llm.limitFor(uid),
+      usedToday: llm.usedToday(uid),
       storeImages: req.user!.storeImages,
     };
   });
@@ -136,7 +137,7 @@ export async function aiRoutes(app: FastifyInstance) {
   app.post('/api/ai/photo', { ...pre, bodyLimit: 12 * 1024 * 1024, config: aiLimit }, async (req) => {
     const body = parse(ImageBody, req.body);
     const img = cleanImage(body.image, AI_IMAGE_MAX_BYTES);
-    const r = await grok.call({
+    const r = await llm.call({
       kind: 'photo',
       userId: req.user!.id,
       vision: true,
@@ -154,7 +155,7 @@ export async function aiRoutes(app: FastifyInstance) {
   app.post('/api/ai/label', { ...pre, bodyLimit: 12 * 1024 * 1024, config: aiLimit }, async (req) => {
     const body = parse(ImageBody, req.body);
     const img = cleanImage(body.image, AI_IMAGE_MAX_BYTES);
-    const r = await grok.call({
+    const r = await llm.call({
       kind: 'label',
       userId: req.user!.id,
       vision: true,
@@ -170,7 +171,7 @@ export async function aiRoutes(app: FastifyInstance) {
 
   app.post('/api/ai/text', { ...pre, config: aiLimit }, async (req) => {
     const { text } = parse(z.object({ text: z.string().trim().min(2).max(AI_TEXT_MAX) }), req.body);
-    const r = await grok.call({
+    const r = await llm.call({
       kind: 'text',
       userId: req.user!.id,
       system: MEAL_SYSTEM + ' A bemenet szöveges leírás (gépelt vagy diktált), nem kép.',
@@ -246,7 +247,7 @@ export async function aiRoutes(app: FastifyInstance) {
       .all();
     const goal = goalFor(db, uid, we);
     const payload = { week: `${ws} – ${we}`, goal, days, weights };
-    const r = await grok.call({
+    const r = await llm.call({
       kind: 'summary',
       userId: uid,
       system:
@@ -257,7 +258,8 @@ export async function aiRoutes(app: FastifyInstance) {
       text: JSON.stringify(payload),
       schema: WeeklySummarySchema,
       schemaName: 'weekly_summary',
-      maxOutputTokens: 900,
+      maxOutputTokens: 4000,
+      reasoning: 'low',
     });
     db.insert(aiSummaries)
       .values({ userId: uid, weekStart: ws, content: JSON.stringify(r.data) })
@@ -275,18 +277,18 @@ export async function aiRoutes(app: FastifyInstance) {
     if (key && !app.settings.get('allowUserKeys'))
       throw forbidden('Saját kulcs használata nincs engedélyezve.');
     if (key) {
-      const t = await grok.test(key);
+      const t = await llm.test(key);
       if (!t.ok && /Érvénytelen/.test(t.message)) throw badRequest(t.message);
     }
     db.update(users)
-      .set({ xaiKeyEnc: key ? encryptSecret(app.config.MASTER_KEY, key) : null, updatedAt: new Date() })
+      .set({ aiKeyEnc: key ? encryptSecret(app.config.MASTER_KEY, key) : null, updatedAt: new Date() })
       .where(eq(users.id, req.user!.id))
       .run();
     return { ok: true, masked: key ? maskSecret(key) : null };
   });
 
   app.get('/api/account/ai-key', pre, async (req) => {
-    const k = grok.keyFor(req.user!.id);
+    const k = llm.keyFor(req.user!.id);
     return { hasOwnKey: Boolean(k?.ownKey), masked: k?.ownKey ? maskSecret(k.key) : null };
   });
 

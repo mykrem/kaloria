@@ -14,7 +14,7 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 
 - 🔐 **Jelszó nélküli belépés passkey-jel** (WebAuthn): több eszköz, 10 helyreállító kód; az első felhasználó
   az admin, utána meghívókóddal lehet regisztrálni
-- 📸 **Ételfotó-elemzés** Grok (xAI) képfelismeréssel: tételek, becsült adag, kalória, makrók, megbízhatóság –
+- 📸 **Ételfotó-elemzés** [Groq](https://groq.com) képes modellel (alapból `qwen/qwen3.8-27b`): tételek, becsült adag, kalória, makrók, megbízhatóság –
   mindig szerkeszthető javaslatként
 - 🏷️ **Tápérték-címke beolvasása** és mentése saját ételként, vonalkóddal együtt
 - 🗣️ **Szöveges vagy diktált rögzítés** („reggelire 2 tojásos rántotta és egy kakaós csiga”)
@@ -42,7 +42,7 @@ A telepítő magyarul kérdez, és többször is futtatható (a meglévő beáll
    a `get.docker.com` szkripttel);
 2. a `/opt/kaloria` mappába teszi a `docker-compose.yml`-t és az üzemeltető szkripteket;
 3. létrehozza a `.env`-et (600-as joggal): domain, port (foglaltság-ellenőrzéssel), rejtett bevitellel az
-   xAI- és USDA-kulcs, véletlen `MASTER_KEY` és `SESSION_SECRET`;
+   Groq- és USDA-kulcs, véletlen `MASTER_KEY` és `SESSION_SECRET`;
 4. letölti az image-et (`ghcr.io/mykrem/kaloria`), elindítja, és megvárja a `/api/health` választ;
 5. **cloudflared:** mentést készít a konfigurációról, a domain szabályát a 404-es catch-all elé szúrja,
    `cloudflared tunnel ingress validate`-tel ellenőrzi, újraindítja; hiba esetén visszaállít. Felajánlja a
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/mykrem/kaloria/main/install.sh \
   | KALORIA_DOMAIN=kaloria.pelda.hu KALORIA_CLOUDFLARED=igen bash -s -- --non-interactive
 ```
 
-Ezután nyisd meg a `https://<domain>` címet: **az első regisztráló lesz az admin.** Az xAI-kulcs később az
+Ezután nyisd meg a `https://<domain>` címet: **az első regisztráló lesz az admin.** A Groq-kulcs ([console.groq.com/keys](https://console.groq.com/keys)) később az
 admin felületen is megadható, a „Kapcsolat tesztelése” gombbal ellenőrizhető.
 
 ### Üzemeltetés
@@ -77,14 +77,14 @@ A mentések helye: `/opt/kaloria/backups` (`kaloria-ÉÉÉÉ-HH-NN-óóppmm.db.g
 
 Minden beállítás környezeti változóból jön, lásd [.env.example](.env.example). Hibás `RP_ID` / `ORIGIN` /
 kulcs esetén az app érthető üzenettel leáll. A titkok csak a `.env`-ben vagy Docker secretben lehetnek
-(`*_FILE` változók); az xAI-kulcs soha nem jut el a böngészőig.
+(`*_FILE` változók); az AI-kulcs soha nem jut el a böngészőig.
 
 | Változó                                | Leírás                                                 |
 | -------------------------------------- | ------------------------------------------------------ |
 | `RP_ID`, `ORIGIN`                      | A domain és a teljes HTTPS origin (passkeyekhez)       |
 | `APP_PORT`                             | Helyi port (csak `127.0.0.1`), alapból 8090            |
 | `MASTER_KEY`, `SESSION_SECRET`         | 32 bájtos véletlen kulcsok (`openssl rand -base64 32`) |
-| `XAI_API_KEY`, `GROK_*_MODEL`          | Grok-elérés (az admin felületen is beállítható)        |
+| `GROQ_API_KEY`, `GROQ_*_MODEL`         | Groq-elérés és modellek (az admin felületen is)        |
 | `USDA_API_KEY`                         | Opcionális USDA FoodData Central kulcs                 |
 | `IMAGE_TAG`                            | `latest` vagy rögzített verzió, pl. `1.0.0`            |
 | `BACKUP_HOUR`, `BACKUP_RETENTION_DAYS` | Napi mentés ideje és megőrzése                         |
@@ -96,7 +96,7 @@ kulcs esetén az app érthető üzenettel leáll. A titkok csak a `.env`-ben vag
 | Backend   | Node.js 26 LTS, TypeScript, Fastify, Drizzle ORM + better-sqlite3 (WAL), Zod, pino |
 | Frontend  | React, Vite, Tailwind CSS, TanStack Query, Recharts, vite-plugin-pwa (Workbox)     |
 | Hitelesít | `@simplewebauthn/server` + `@simplewebauthn/browser`, szerveroldali munkamenetek   |
-| AI        | xAI Responses API, strukturált (JSON Schema) kimenet Zod-validálással              |
+| AI        | Groq Chat Completions API, strict JSON Schema kimenet Zod-validálással             |
 | Futtatás  | Egyetlen, csak olvasható konténer (API + statikus frontend), `127.0.0.1:8090`      |
 | HTTPS     | A hoston futó **cloudflared** (Cloudflare Tunnel)                                  |
 

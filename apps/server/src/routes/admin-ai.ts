@@ -17,19 +17,21 @@ export async function adminAiRoutes(app: FastifyInstance) {
   const s = app.settings;
 
   const view = () => {
-    const k = app.grok.globalKey();
+    const k = app.ai.globalKey();
     return {
       configured: Boolean(k),
       source: k?.source ?? null,
       masked: k ? maskSecret(k.key) : null,
-      envKey: Boolean(app.config.XAI_API_KEY),
-      visionModel: app.grok.model(true),
-      textModel: app.grok.model(false),
-      visionModelOverride: s.get('grokVisionModel'),
-      textModelOverride: s.get('grokTextModel'),
+      envKey: Boolean(app.config.GROQ_API_KEY),
+      visionModel: app.ai.model(true),
+      textModel: app.ai.model(false),
+      visionModelOverride: s.get('aiVisionModel'),
+      textModelOverride: s.get('aiTextModel'),
       aiDailyLimit: s.get('aiDailyLimit'),
       aiPriceInput: s.get('aiPriceInput'),
       aiPriceOutput: s.get('aiPriceOutput'),
+      aiPriceVisionInput: s.get('aiPriceVisionInput'),
+      aiPriceVisionOutput: s.get('aiPriceVisionOutput'),
       allowUserKeys: s.get('allowUserKeys'),
     };
   };
@@ -46,20 +48,24 @@ export async function adminAiRoutes(app: FastifyInstance) {
         aiDailyLimit: z.number().int().min(0).max(10_000).optional(),
         aiPriceInput: z.number().min(0).max(1000).optional(),
         aiPriceOutput: z.number().min(0).max(1000).optional(),
+        aiPriceVisionInput: z.number().min(0).max(1000).optional(),
+        aiPriceVisionOutput: z.number().min(0).max(1000).optional(),
         allowUserKeys: z.boolean().optional(),
       }),
       req.body,
     );
     if (b.key !== undefined) {
-      if (b.key === null) s.delete('xaiKeyEnc');
-      else s.set('xaiKeyEnc', encryptSecret(app.config.MASTER_KEY, b.key));
-      req.log.info({ cleared: b.key === null }, 'xAI kulcs módosítva');
+      if (b.key === null) s.delete('aiKeyEnc');
+      else s.set('aiKeyEnc', encryptSecret(app.config.MASTER_KEY, b.key));
+      req.log.info({ cleared: b.key === null }, 'Groq-kulcs módosítva');
     }
-    if (b.visionModel !== undefined) s.set('grokVisionModel', b.visionModel || null);
-    if (b.textModel !== undefined) s.set('grokTextModel', b.textModel || null);
+    if (b.visionModel !== undefined) s.set('aiVisionModel', b.visionModel || null);
+    if (b.textModel !== undefined) s.set('aiTextModel', b.textModel || null);
     if (b.aiDailyLimit !== undefined) s.set('aiDailyLimit', b.aiDailyLimit);
     if (b.aiPriceInput !== undefined) s.set('aiPriceInput', b.aiPriceInput);
     if (b.aiPriceOutput !== undefined) s.set('aiPriceOutput', b.aiPriceOutput);
+    if (b.aiPriceVisionInput !== undefined) s.set('aiPriceVisionInput', b.aiPriceVisionInput);
+    if (b.aiPriceVisionOutput !== undefined) s.set('aiPriceVisionOutput', b.aiPriceVisionOutput);
     if (b.allowUserKeys !== undefined) s.set('allowUserKeys', b.allowUserKeys);
     return view();
   });
@@ -70,9 +76,9 @@ export async function adminAiRoutes(app: FastifyInstance) {
     { ...pre, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req) => {
       const { key } = parse(z.object({ key: z.string().trim().min(20).max(300).optional() }), req.body ?? {});
-      const k = key ?? app.grok.globalKey()?.key;
+      const k = key ?? app.ai.globalKey()?.key;
       if (!k) throw badRequest('Nincs beállított API-kulcs.');
-      const r = await app.grok.test(k);
+      const r = await app.ai.test(k);
       app.db
         .insert(aiCalls)
         .values({ userId: req.user!.id, kind: 'test', model: '-', ok: r.ok, error: r.ok ? null : r.message })

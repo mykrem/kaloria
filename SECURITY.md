@@ -27,4 +27,4 @@ is megköszönjük a bejelentést (ha szeretnéd).
 - A telepítő és üzemeltető scriptek (`install.sh`, `update.sh` stb.).
 
 Nem tartozik ide: a saját szervered, a Cloudflare-fiókod vagy a harmadik féltől
-származó szolgáltatások (xAI, Open Food Facts, USDA) beállításai.
+származó szolgáltatások (Groq, Open Food Facts, USDA) beállításai.

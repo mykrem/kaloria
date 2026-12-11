@@ -24,7 +24,7 @@ import { adminAiRoutes } from './routes/admin-ai.js';
 import { adminSystemRoutes } from './routes/admin-system.js';
 import { accountRoutes } from './routes/account.js';
 import { statsRoutes } from './routes/stats.js';
-import { Grok } from './ai/grok.js';
+import { Groq } from './ai/groq.js';
 import type { OpenFoodFacts } from './foods/off.js';
 import type { Usda } from './foods/usda.js';
 
@@ -36,7 +36,7 @@ declare module 'fastify' {
     settings: SettingsStore;
     overrides: Overrides;
     aiConfigured: () => boolean;
-    grok: Grok;
+    ai: Groq;
   }
 }
 
@@ -87,8 +87,8 @@ export async function buildApp({
   app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
   app.decorate('settings', new SettingsStore(app.db));
   app.decorate('overrides', overrides);
-  app.decorate('grok', new Grok(app));
-  app.decorate('aiConfigured', () => Boolean(app.grok.globalKey()));
+  app.decorate('ai', new Groq(app));
+  app.decorate('aiConfigured', () => Boolean(app.ai.globalKey()));
 
   app.addHook('onClose', async () => {
     app.db.$client.close();

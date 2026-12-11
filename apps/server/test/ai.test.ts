@@ -4,7 +4,7 @@ import { MealAnalysisSchema } from '@kaloria/shared';
 import { makeApp } from './helpers.js';
 import { Client, ORIGIN, register } from './client.js';
 import { VirtualAuthenticator } from './virtual-authenticator.js';
-import { strictJsonSchema } from '../src/ai/grok.js';
+import { parseJsonLoose, strictJsonSchema } from '../src/ai/groq.js';
 import { cleanImage, sniffImage } from '../src/lib/image.js';
 
 // minimális JPEG: SOI, APP0 (JFIF), APP1 (Exif + GPS-szerű szöveg), COM, SOS, EOI
@@ -72,7 +72,7 @@ interface Captured {
   auth: string | null;
 }
 
-function mockXai(
+function mockGroq(
   captured: Captured[],
   reply: (body: Record<string, unknown>) => unknown,
   status = 200,
@@ -81,11 +81,20 @@ function mockXai(
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
     captured.push({ url: String(url), body, auth: new Headers(init?.headers).get('authorization') });
     if (String(url).endsWith('/models'))
-      return Response.json({ data: [{ id: 'grok-4.7' }] }, { status: status === 200 ? 200 : status });
+      return Response.json(
+        { data: [{ id: 'qwen/qwen3.8-27b' }, { id: 'openai/gpt-oss-120b' }] },
+        { status: status === 200 ? 200 : status },
+      );
     if (status !== 200) return Response.json({ error: { message: 'bad' } }, { status });
     return Response.json({
-      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(reply(body!)) }] }],
-      usage: { input_tokens: 1500, output_tokens: 300, input_tokens_details: { cached_tokens: 0 } },
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'stop',
+          message: { role: 'assistant', content: JSON.stringify(reply(body!)) },
+        },
+      ],
+      usage: { prompt_tokens: 1500, completion_tokens: 300, total_tokens: 1800 },
     });
   }) as typeof fetch;
 }
@@ -96,7 +105,7 @@ afterEach(async () => {
 });
 
 async function setup(
-  env: Record<string, string> = { XAI_API_KEY: 'xai-env-kulcs-1234567890abcdef' },
+  env: Record<string, string> = { GROQ_API_KEY: 'gsk_env_kulcs_1234567890abcdef' },
   f?: typeof fetch,
 ) {
   app = await makeApp({ ...env, EXTERNAL_LOOKUPS: 'false' }, { fetch: f });
@@ -141,11 +150,11 @@ describe('strict JSON séma', () => {
 });
 
 describe('AI végpontok', () => {
-  it('fotóelemzés: Responses API kérés, validálás, plauzibilitás, naplózott költség', async () => {
+  it('fotóelemzés: Groq chat-completions kérés, validálás, plauzibilitás, naplózott költség', async () => {
     const cap: Captured[] = [];
     const c = await setup(
       undefined,
-      mockXai(cap, () => meal),
+      mockGroq(cap, () => meal),
     );
     const r = await c.send('POST', '/api/ai/photo', {
       image: jpegWithExif().toString('base64'),
@@ -160,26 +169,29 @@ describe('AI végpontok', () => {
     expect(j.imageId).toBeNull(); // alapértelmezés: nem tároljuk
 
     const req = cap[0]!;
-    expect(req.url).toBe('https://api.x.ai/v1/responses');
-    expect(req.auth).toBe('Bearer xai-env-kulcs-1234567890abcdef');
-    expect(req.body!.model).toBe('grok-4.7');
-    expect(req.body!.store).toBe(false);
-    const input = req.body!.input as { content: { type: string; image_url?: string }[] }[];
-    const img = input[1]!.content.find((x) => x.type === 'input_image')!;
-    expect(img.image_url).toMatch(/^data:image\/jpeg;base64,/);
-    expect(Buffer.from(img.image_url!.split(',')[1]!, 'base64').includes(Buffer.from('GPS'))).toBe(false);
-    expect((req.body!.text as { format: { type: string } }).format.type).toBe('json_schema');
+    expect(req.url).toBe('https://api.groq.com/openai/v1/chat/completions');
+    expect(req.auth).toBe('Bearer gsk_env_kulcs_1234567890abcdef');
+    expect(req.body!.model).toBe('qwen/qwen3.8-27b');
+    const messages = req.body!.messages as {
+      content: string | { type: string; image_url?: { url: string } }[];
+    }[];
+    const parts = messages[1]!.content as { type: string; image_url?: { url: string } }[];
+    const url = parts.find((x) => x.type === 'image_url')!.image_url!.url;
+    expect(url).toMatch(/^data:image\/jpeg;base64,/);
+    expect(Buffer.from(url.split(',')[1]!, 'base64').includes(Buffer.from('GPS'))).toBe(false);
+    const rf = req.body!.response_format as { type: string; json_schema: { strict: boolean; name: string } };
+    expect(rf).toMatchObject({ type: 'json_schema', json_schema: { strict: true, name: 'meal_analysis' } });
 
     const st = (await c.get('/api/ai/status')).json();
     expect(st).toMatchObject({ configured: true, usedToday: 1, ownKey: false });
     // a kulcs soha nem kerül a kliensre
-    expect(JSON.stringify(st)).not.toContain('xai-env');
+    expect(JSON.stringify(st)).not.toContain('gsk_env');
   });
 
   it('érvénytelen AI-válasz → érthető hiba', async () => {
     const c = await setup(
       undefined,
-      mockXai([], () => ({ foo: 1 })),
+      mockGroq([], () => ({ foo: 1 })),
     );
     const r = await c.send('POST', '/api/ai/text', { text: 'két szelet kenyér vajjal' });
     expect(r.statusCode).toBe(502);
@@ -189,7 +201,7 @@ describe('AI végpontok', () => {
   it('érvénytelen kulcs (401) → magyar hibaüzenet', async () => {
     const c = await setup(
       undefined,
-      mockXai([], () => meal, 401),
+      mockGroq([], () => meal, 401),
     );
     const r = await c.send('POST', '/api/ai/text', { text: 'egy alma' });
     expect(r.statusCode).toBe(502);
@@ -208,7 +220,7 @@ describe('AI végpontok', () => {
     const cap: Captured[] = [];
     const c = await setup(
       undefined,
-      mockXai(cap, () => meal),
+      mockGroq(cap, () => meal),
     );
     await c.send('PUT', '/api/admin/ai', { aiDailyLimit: 1 });
     expect((await c.send('POST', '/api/ai/text', { text: 'egy alma' })).statusCode).toBe(200);
@@ -216,18 +228,18 @@ describe('AI végpontok', () => {
     expect(r.statusCode).toBe(429);
     expect(r.json().message).toMatch(/napi AI-limit/);
 
-    const k = await c.send('PUT', '/api/account/ai-key', { key: 'xai-sajat-kulcs-abcdefghijklmnop' });
+    const k = await c.send('PUT', '/api/account/ai-key', { key: 'gsk_sajat_kulcs_abcdefghijklmnop' });
     expect(k.statusCode, k.body).toBe(200);
-    expect(k.json().masked).toBe('xai-…mnop');
+    expect(k.json().masked).toBe('gsk_…mnop');
     expect((await c.send('POST', '/api/ai/text', { text: 'egy körte' })).statusCode).toBe(200);
-    expect(cap.at(-1)!.auth).toBe('Bearer xai-sajat-kulcs-abcdefghijklmnop');
+    expect(cap.at(-1)!.auth).toBe('Bearer gsk_sajat_kulcs_abcdefghijklmnop');
   });
 
   it('heti összefoglaló: csak összesített adatok mennek ki, gyorsítótárazva', async () => {
     const cap: Captured[] = [];
     const c = await setup(
       undefined,
-      mockXai(cap, () => ({ headline: 'Jó hét', highlights: ['a'], suggestions: ['b'] })),
+      mockGroq(cap, () => ({ headline: 'Jó hét', highlights: ['a'], suggestions: ['b'] })),
     );
     const f = (
       await c.send('POST', '/api/foods', {
@@ -262,19 +274,19 @@ describe('AI végpontok', () => {
     const cap: Captured[] = [];
     const c = await setup(
       {},
-      mockXai(cap, () => meal),
+      mockGroq(cap, () => meal),
     );
-    const put = (await c.send('PUT', '/api/admin/ai', { key: 'xai-admin-kulcs-0123456789abcdef' })).json();
-    expect(put).toMatchObject({ configured: true, source: 'settings', masked: 'xai-…cdef' });
+    const put = (await c.send('PUT', '/api/admin/ai', { key: 'gsk_admin_kulcs_0123456789abcdef' })).json();
+    expect(put).toMatchObject({ configured: true, source: 'settings', masked: 'gsk_…cdef' });
     expect(JSON.stringify(put)).not.toContain('admin-kulcs');
     const t = (await c.send('POST', '/api/admin/ai/test', {})).json();
     expect(t.ok).toBe(true);
     await c.send('POST', '/api/ai/text', { text: 'egy alma' });
     const u = (await c.get('/api/admin/ai/usage')).json();
     expect(u.total.calls).toBe(2);
-    expect(u.total.costUsd).toBeCloseTo((1500 * 2 + 300 * 6) / 1e6, 6);
+    expect(u.total.costUsd).toBeCloseTo((1500 * 0.33 + 300 * 0.71) / 1e6, 4);
     // az adatbázisban nincs nyers kulcs
-    const raw = app.db.$client.prepare("select value from app_settings where key='xaiKeyEnc'").get() as {
+    const raw = app.db.$client.prepare("select value from app_settings where key='aiKeyEnc'").get() as {
       value: string;
     };
     expect(raw.value).toMatch(/^"v1\./);
@@ -286,5 +298,77 @@ describe('AI végpontok', () => {
     const b = new Client(app);
     await register(b, new VirtualAuthenticator(ORIGIN), 'bela');
     expect((await b.get('/api/admin/ai')).statusCode).toBe(403);
+  });
+});
+
+describe('Groq-specifikumok', () => {
+  it('a válaszból kiszedi a JSON-t (<think>, kódkerítés, körítő szöveg)', () => {
+    expect(parseJsonLoose('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonLoose('<think>hmm {x}</think>\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
+    expect(parseJsonLoose('Íme: {"a":3} kész')).toEqual({ a: 3 });
+    expect(() => parseJsonLoose('semmi')).toThrow();
+  });
+
+  it('szöveges modell: gpt-oss reasoning_effort, a gondolkodás nem jön vissza', async () => {
+    const cap: Captured[] = [];
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => meal),
+    );
+    expect((await c.send('POST', '/api/ai/text', { text: 'egy alma' })).statusCode).toBe(200);
+    const body = cap.at(-1)!.body!;
+    expect(body.model).toBe('openai/gpt-oss-120b');
+    expect(body).toMatchObject({ reasoning_effort: 'medium', include_reasoning: false });
+    expect(typeof (body.messages as { content: unknown }[])[1]!.content).toBe('string');
+  });
+
+  it('ha a modell nem fogadja el a sémát, JSON-módban újrapróbálja', async () => {
+    const cap: Captured[] = [];
+    const f = (async (url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
+      cap.push({ url: String(url), body, auth: null });
+      const rf = body.response_format as { type: string };
+      if (rf.type === 'json_schema')
+        return Response.json(
+          { error: { message: 'response_format json_schema is not supported with this model' } },
+          { status: 400 },
+        );
+      return Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(meal) } }],
+        usage: { prompt_tokens: 10, completion_tokens: 10 },
+      });
+    }) as typeof fetch;
+    const c = await setup(undefined, f);
+    const r = await c.send('POST', '/api/ai/photo', {
+      image: `data:image/jpeg;base64,${jpegWithExif().toString('base64')}`,
+    });
+    expect(r.statusCode).toBe(200);
+    expect(cap).toHaveLength(2);
+    expect((cap[1]!.body!.response_format as { type: string }).type).toBe('json_object');
+    const sys = String((cap[1]!.body!.messages as { content: string }[])[0]!.content);
+    expect(sys).toContain('JSON Schemának');
+  });
+
+  it('levágott válasz (finish_reason: length) → érthető hiba', async () => {
+    const f = (async () =>
+      Response.json({
+        choices: [{ finish_reason: 'length', message: { content: '{"isFood": tr' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 8000 },
+      })) as unknown as typeof fetch;
+    const c = await setup(undefined, f);
+    const r = await c.send('POST', '/api/ai/text', { text: 'egy alma' });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error).toBe('ai_invalid');
+  });
+
+  it('nem létező modell (404) → ai_model', async () => {
+    const f = (async () =>
+      Response.json(
+        { error: { message: 'The model `x` does not exist', code: 'model_not_found' } },
+        { status: 404 },
+      )) as unknown as typeof fetch;
+    const c = await setup(undefined, f);
+    const r = await c.send('POST', '/api/ai/text', { text: 'egy alma' });
+    expect(r.json().error).toBe('ai_model');
   });
 });

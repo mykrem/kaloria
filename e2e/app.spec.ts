@@ -237,7 +237,7 @@ function testPng(w = 64, h = 48) {
   ]);
 }
 
-test('ételfotó elemzése (mock Grok), szerkesztés, naplóba vétel', async () => {
+test('ételfotó elemzése (mock Groq), szerkesztés, naplóba vétel', async () => {
   const { page } = s;
   await page.goto('/');
   await nav().getByRole('button', { name: 'Étel rögzítése kamerával' }).click();
@@ -258,7 +258,7 @@ test('ételfotó elemzése (mock Grok), szerkesztés, naplóba vétel', async ()
   await expect(page.getByRole('button', { name: /Burgonyapüré.*105/ })).toBeVisible();
 });
 
-test('címke leolvasása (mock Grok) → előtöltött űrlap → mentés → hozzáadás', async () => {
+test('címke leolvasása (mock Groq) → előtöltött űrlap → mentés → hozzáadás', async () => {
   const { page } = s;
   await page.goto('/rogzites?mod=label');
   await page
@@ -296,7 +296,7 @@ test('PWA: manifest, service worker, offline újraindítás gyorsítótárból',
   await context.unroute('**/api/**');
 });
 
-test('statisztika és heti AI-összefoglaló (mock Grok)', async () => {
+test('statisztika és heti AI-összefoglaló (mock Groq)', async () => {
   const { page } = s;
   await page.goto('/statisztika');
   await expect(page.getByRole('heading', { name: 'Statisztika' })).toBeVisible();

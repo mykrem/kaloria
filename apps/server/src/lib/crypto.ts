@@ -42,7 +42,7 @@ export function normalizeCode(input: string): string {
 }
 
 /**
- * AES-256-GCM titkosítás a MASTER_KEY-jel (pl. xAI API-kulcsok tárolásához).
+ * AES-256-GCM titkosítás a MASTER_KEY-jel (pl. Groq API-kulcsok tárolásához).
  * Formátum: v1.<iv>.<tag>.<ciphertext> (base64url)
  */
 export function encryptSecret(masterKeyB64: string, plain: string): string {

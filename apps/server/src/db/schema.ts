@@ -41,8 +41,9 @@ export const users = sqliteTable(
       .default('user'),
     /** WebAuthn user handle (véletlen, base64url) – nem a belső id */
     webauthnUserId: text('webauthn_user_id').notNull(),
-    /** Saját xAI kulcs, AES-256-GCM-mel titkosítva (iv.tag.ciphertext base64url) */
-    xaiKeyEnc: text('xai_key_enc'),
+    /** A felhasználó saját Groq-kulcsa, a MASTER_KEY-jel titkosítva (lásd lib/crypto.ts).
+     *  Az oszlopnév történeti: az 1.0.0 még xAI-t használt. */
+    aiKeyEnc: text('xai_key_enc'),
     /** napi AI-hívás limit (null = globális alapérték) */
     aiDailyLimit: integer('ai_daily_limit'),
     storeImages: integer('store_images', { mode: 'boolean' }).notNull().default(false),

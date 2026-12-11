@@ -5,7 +5,7 @@
 #
 # Többször is futtatható (idempotens): a meglévő .env-et és adatokat megtartja.
 # Nem interaktív mód:  ... | bash -s -- --non-interactive
-#   Környezeti változók: KALORIA_DOMAIN, KALORIA_PORT, XAI_API_KEY, USDA_API_KEY, KALORIA_DIR,
+#   Környezeti változók: KALORIA_DOMAIN, KALORIA_PORT, GROQ_API_KEY, USDA_API_KEY, KALORIA_DIR,
 #   KALORIA_REF (git ág/címke, alapból main), KALORIA_CLOUDFLARED=igen|nem, KALORIA_BACKUP_TIMER=igen|nem,
 #   KALORIA_INSTALL_DOCKER=igen|nem
 set -euo pipefail
@@ -129,6 +129,19 @@ if [ -f "$ENV_FILE" ]; then
       ok "$k generálva"
     fi
   done
+  # 1.1.0: xAI Grok → Groq. A régi XAI_/GROK_ sorok törlése, a Groq-sorok pótlása.
+  if grep -qE '^(XAI_|GROK_)' "$ENV_FILE"; then
+    $SUDO sed -i -E '/^(XAI_|GROK_)/d; /^# xAI \(Grok\)/d' "$ENV_FILE"
+    warn "Az AI-szolgáltató xAI Grokról Groqra váltott: a régi XAI_/GROK_ beállítások törölve."
+  fi
+  if ! grep -q '^GROQ_API_KEY=' "$ENV_FILE"; then
+    GROQ="${GROQ_API_KEY:-}"
+    [ -n "$GROQ" ] || ask_secret GROQ "Groq API-kulcs – opcionális, később az admin felületen is megadható (Enter = kihagyás):"
+    grep -E '^(# Groq|GROQ_)' "$KALORIA_DIR/.env.example" | awk -v g="$GROQ" '/^GROQ_API_KEY=/ { print "GROQ_API_KEY=" g; next } { print }' |
+      $SUDO tee -a "$ENV_FILE" >/dev/null
+    unset GROQ
+    ok "Groq-beállítások hozzáadva a .env-hez"
+  fi
 else
   DOMAIN="${KALORIA_DOMAIN:-}"
   while :; do
@@ -151,8 +164,8 @@ else
     fi
     [ "$NON_INTERACTIVE" = 1 ] && [ "$PORT" -gt 9000 ] && die "Nem találtam szabad portot."
   done
-  XAI="${XAI_API_KEY:-}"
-  [ -n "$XAI" ] || ask_secret XAI "xAI (Grok) API-kulcs – opcionális, később az admin felületen is megadható (Enter = kihagyás):"
+  GROQ="${GROQ_API_KEY:-}"
+  [ -n "$GROQ" ] || ask_secret GROQ "Groq API-kulcs (console.groq.com/keys) – opcionális, később az admin felületen is megadható (Enter = kihagyás):"
   USDA="${USDA_API_KEY:-}"
   [ -n "$USDA" ] || ask_secret USDA "USDA FoodData Central API-kulcs – opcionális (Enter = kihagyás):"
 
@@ -164,12 +177,12 @@ else
     -e "s#^SESSION_SECRET=.*#SESSION_SECRET=$(rand_key)#" \
     "$KALORIA_DIR/.env.example" >"$tmp"
   # kulcsok: sed-escaping helyett soronként cseréljük
-  awk -v x="$XAI" -v u="$USDA" '
-    /^XAI_API_KEY=/ { print "XAI_API_KEY=" x; next }
+  awk -v x="$GROQ" -v u="$USDA" '
+    /^GROQ_API_KEY=/ { print "GROQ_API_KEY=" x; next }
     /^USDA_API_KEY=/ { print "USDA_API_KEY=" u; next }
     { print }' "$tmp" | $SUDO tee "$ENV_FILE" >/dev/null
   rm -f "$tmp"
-  unset XAI USDA
+  unset GROQ USDA
   ok ".env létrehozva"
 fi
 $SUDO chmod 600 "$ENV_FILE"

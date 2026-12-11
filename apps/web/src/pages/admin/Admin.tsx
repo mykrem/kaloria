@@ -173,7 +173,7 @@ export function AdminPage() {
         <AdminSystemSection />
       </Section>
 
-      <Section title="AI (xAI Grok)">
+      <Section title="AI (Groq)">
         <AdminAiSection />
       </Section>
 

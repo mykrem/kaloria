@@ -5,6 +5,27 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
+### Módosítva
+
+- **Az AI-szolgáltató xAI Grokról [Groq](https://groq.com)-ra váltott** (OpenAI-kompatibilis Chat Completions
+  API, szigorú JSON Schema kimenet). Alapmodellek: képekhez `qwen/qwen3.8-27b`, szöveghez `openai/gpt-oss-120b`
+  (mindkettő felülírható env-ből vagy az admin felületen).
+- Új környezeti változók: `GROQ_API_KEY`, `GROQ_BASE_URL`, `GROQ_VISION_MODEL`, `GROQ_TEXT_MODEL`; az `XAI_*` /
+  `GROK_*` változók megszűntek. Az `install.sh` újrafuttatása a meglévő `.env`-et automatikusan átalakítja.
+- Külön tokenár a szöveges és a képes modellhez (Groq-árlista szerinti alapértékekkel).
+
+### Hozzáadva
+
+- Ha a beállított modell nem támogatja a szigorú sémát, az app egyszer JSON-módban újrapróbálja (a séma a
+  promptba kerül); a gondolkodó modellek `<think>` blokkját és a levágott válaszokat is kezeli.
+
+### Eltávolítva
+
+- A tárolt xAI-kulcsok (admin és saját) és a Grok-modellbeállítások törlődnek a frissítéskor (adatmigráció),
+  mert a Groqnál nem érvényesek – a Groq-kulcsot újra meg kell adni.
+
 ## [1.0.0] - 2026-12-11
 
 ### Hozzáadva
@@ -84,5 +105,6 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/mykrem/kaloria/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mykrem/kaloria/releases/tag/v1.0.0
