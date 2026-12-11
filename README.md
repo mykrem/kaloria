@@ -1,36 +1,106 @@
 # Kalória
 
 Saját szerveren futó, telepíthető (PWA) **étel-analizátor és kalóriakövető**, magyar felülettel.
-Egy Raspberry Pi 4-en (arm64) is kényelmesen elfut, Docker Compose-zal.
+Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; üresjáratban ~100 MB RAM.
 
-> ⚠️ **Fejlesztés alatt** – a `v1.0.0` kiadásig a funkciók folyamatosan érkeznek. A
-> haladás a [CHANGELOG.md](CHANGELOG.md) fájlban követhető.
+<p align="center">
+  <img src="docs/screenshots/07-naplo-light.png" width="200" alt="Napló">
+  <img src="docs/screenshots/08-ai-foto-dark.png" width="200" alt="AI ételfotó-elemzés">
+  <img src="docs/screenshots/05-vonalkod-talalat-light.png" width="200" alt="Vonalkódos találat">
+  <img src="docs/screenshots/10-statisztika-dark.png" width="200" alt="Statisztika">
+</p>
 
-## Tervezett funkciók
+## Funkciók
 
-- 🔐 **Jelszó nélküli belépés passkey-jel** (WebAuthn), több eszköz, helyreállító kódok, meghívókódok
-- 📸 **Ételfotó-elemzés** Grok (xAI) képfelismeréssel – összetevők, adag, kalória, makrók
-- 🏷️ **Tápérték-címke beolvasása** (OCR) és mentése vonalkóddal
-- 🗣️ **Szöveges / diktált rögzítés** („reggelire 2 tojásos rántotta…”)
-- 🔎 **Rétegzett tápérték-keresés**: saját adatbázis → Open Food Facts → USDA FoodData Central
-- 📷 **Vonalkód-olvasás** kamerával (EAN-13, EAN-8, UPC-A)
-- 📒 Napi napló, célok (Mifflin–St Jeor), testsúly- és testméret-követés, víz, receptek
-- 📊 Statisztikák, export/import (CSV, JSON), teljes fióktörlés
-- 📱 Telepíthető PWA, offline rögzítés és automatikus szinkron
-- 🛠️ Admin felület, napi automatikus mentés, API-költségkontroll
+- 🔐 **Jelszó nélküli belépés passkey-jel** (WebAuthn): több eszköz, 10 helyreállító kód; az első felhasználó
+  az admin, utána meghívókóddal lehet regisztrálni
+- 📸 **Ételfotó-elemzés** Grok (xAI) képfelismeréssel: tételek, becsült adag, kalória, makrók, megbízhatóság –
+  mindig szerkeszthető javaslatként
+- 🏷️ **Tápérték-címke beolvasása** és mentése saját ételként, vonalkóddal együtt
+- 🗣️ **Szöveges vagy diktált rögzítés** („reggelire 2 tojásos rántotta és egy kakaós csiga”)
+- 🔎 **Rétegzett keresés**: saját adatbázis → Open Food Facts → USDA FoodData Central (magyar fordítással)
+- 📷 **Vonalkód-olvasás** kamerával
+- 📒 Napló étkezésenként, kedvencek, legutóbbiak, másolás előző napról, víz, receptek
+- 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend
+- 📊 Statisztika (7/30/90 nap), heti AI-összefoglaló
+- 📱 Telepíthető PWA (iOS-en is), **offline rögzítés automatikus szinkronnal**, világos/sötét téma
+- 💾 Export/import (CSV, JSON), teljes fióktörlés, napi automatikus mentés 14 napos megőrzéssel
+- 🛠️ Admin felület: felhasználók, meghívók, AI-kulcs és -limitek, havi költségösszesítő, mentések
+
+## Telepítés (Raspberry Pi / Debian / Ubuntu)
+
+Előfeltétel: 64 bites rendszer (arm64 vagy amd64), és ideális esetben egy már futó **cloudflared**
+(Cloudflare Tunnel) a hoston. Az app csak a `127.0.0.1`-en hallgat, nyitott port nem kell.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mykrem/kaloria/main/install.sh | bash
+```
+
+A telepítő magyarul kérdez, és többször is futtatható (a meglévő beállításokat és adatokat megtartja):
+
+1. ellenőrzi az architektúrát, a lemezt, a memóriát és a Dockert (ha hiányzik, csak engedéllyel telepíti
+   a `get.docker.com` szkripttel);
+2. a `/opt/kaloria` mappába teszi a `docker-compose.yml`-t és az üzemeltető szkripteket;
+3. létrehozza a `.env`-et (600-as joggal): domain, port (foglaltság-ellenőrzéssel), rejtett bevitellel az
+   xAI- és USDA-kulcs, véletlen `MASTER_KEY` és `SESSION_SECRET`;
+4. letölti az image-et (`ghcr.io/mykrem/kaloria`), elindítja, és megvárja a `/api/health` választ;
+5. **cloudflared:** mentést készít a konfigurációról, a domain szabályát a 404-es catch-all elé szúrja,
+   `cloudflared tunnel ingress validate`-tel ellenőrzi, újraindítja; hiba esetén visszaállít. Felajánlja a
+   `cloudflared tunnel route dns` futtatását is. Tokennel futó (a Cloudflare felületéről kezelt) tunnelnél
+   kiírja, mit kell a Zero Trust felületen felvenni;
+6. opcionálisan systemd mentés-időzítőt is beállít.
+
+Nem interaktív mód (pl. automatizáláshoz):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mykrem/kaloria/main/install.sh \
+  | KALORIA_DOMAIN=kaloria.pelda.hu KALORIA_CLOUDFLARED=igen bash -s -- --non-interactive
+```
+
+Ezután nyisd meg a `https://<domain>` címet: **az első regisztráló lesz az admin.** Az xAI-kulcs később az
+admin felületen is megadható, a „Kapcsolat tesztelése” gombbal ellenőrizhető.
+
+### Üzemeltetés
+
+| Parancs                                             | Mit csinál                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| `sudo /opt/kaloria/scripts/update.sh [v1.2.3]`      | Mentés → új image → health-ellenőrzés; hiba esetén visszaáll  |
+| `sudo /opt/kaloria/scripts/backup.sh [--copy-to …]` | Azonnali online mentés (opcionálisan másolat pl. USB-re)      |
+| `sudo /opt/kaloria/scripts/restore.sh [fájl]`       | Visszaállítás listából; előtte a jelenlegi állapotot is menti |
+| `sudo /opt/kaloria/scripts/uninstall.sh [--purge]`  | Eltávolítás; az adatok alapból megmaradnak                    |
+| `cd /opt/kaloria && sudo docker compose logs -f`    | Napló                                                         |
+
+A mentések helye: `/opt/kaloria/backups` (`kaloria-ÉÉÉÉ-HH-NN-óóppmm.db.gz`). Az app naponta magától ment
+(`BACKUP_HOUR`, alapból 3:00), és 14 napig őrzi meg őket (`BACKUP_RETENTION_DAYS`).
+
+## Beállítások
+
+Minden beállítás környezeti változóból jön, lásd [.env.example](.env.example). Hibás `RP_ID` / `ORIGIN` /
+kulcs esetén az app érthető üzenettel leáll. A titkok csak a `.env`-ben vagy Docker secretben lehetnek
+(`*_FILE` változók); az xAI-kulcs soha nem jut el a böngészőig.
+
+| Változó                                | Leírás                                                 |
+| -------------------------------------- | ------------------------------------------------------ |
+| `RP_ID`, `ORIGIN`                      | A domain és a teljes HTTPS origin (passkeyekhez)       |
+| `APP_PORT`                             | Helyi port (csak `127.0.0.1`), alapból 8090            |
+| `MASTER_KEY`, `SESSION_SECRET`         | 32 bájtos véletlen kulcsok (`openssl rand -base64 32`) |
+| `XAI_API_KEY`, `GROK_*_MODEL`          | Grok-elérés (az admin felületen is beállítható)        |
+| `USDA_API_KEY`                         | Opcionális USDA FoodData Central kulcs                 |
+| `IMAGE_TAG`                            | `latest` vagy rögzített verzió, pl. `1.0.0`            |
+| `BACKUP_HOUR`, `BACKUP_RETENTION_DAYS` | Napi mentés ideje és megőrzése                         |
 
 ## Architektúra röviden
 
-| Réteg     | Technológia                                                                |
-| --------- | -------------------------------------------------------------------------- |
-| Backend   | Node.js 26 LTS, TypeScript, Fastify, Drizzle ORM + better-sqlite3, Zod     |
-| Adatbázis | SQLite (WAL mód) Docker volume-on                                          |
-| Frontend  | React, Vite, Tailwind CSS, TanStack Query, Recharts, vite-plugin-pwa       |
-| Hitelesít | `@simplewebauthn/server` + `@simplewebauthn/browser`                       |
-| Futtatás  | Egyetlen konténer (API + statikus frontend), csak `127.0.0.1:8090`         |
-| HTTPS     | A hoston már futó **cloudflared** (Cloudflare Tunnel) – nincs nyitott port |
+| Réteg     | Technológia                                                                        |
+| --------- | ---------------------------------------------------------------------------------- |
+| Backend   | Node.js 26 LTS, TypeScript, Fastify, Drizzle ORM + better-sqlite3 (WAL), Zod, pino |
+| Frontend  | React, Vite, Tailwind CSS, TanStack Query, Recharts, vite-plugin-pwa (Workbox)     |
+| Hitelesít | `@simplewebauthn/server` + `@simplewebauthn/browser`, szerveroldali munkamenetek   |
+| AI        | xAI Responses API, strukturált (JSON Schema) kimenet Zod-validálással              |
+| Futtatás  | Egyetlen, csak olvasható konténer (API + statikus frontend), `127.0.0.1:8090`      |
+| HTTPS     | A hoston futó **cloudflared** (Cloudflare Tunnel)                                  |
 
-## Gyors indítás fejlesztéshez
+## Fejlesztés
 
 Szükséges: Node.js ≥ 24 (ajánlott 26 LTS).
 
@@ -39,39 +109,26 @@ npm install
 cp .env.example .env
 # .env: RP_ID=localhost, ORIGIN=http://localhost:5173,
 #       MASTER_KEY és SESSION_SECRET: openssl rand -base64 32
-npm run db:generate   # csak sémaváltozás után
 npm run dev:server    # API: http://localhost:8090
 npm run dev:web       # Frontend: http://localhost:5173
 ```
 
-Hasznos parancsok:
-
 ```bash
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # Vitest
+npm test            # Vitest (egység + API)
+npm run e2e         # Playwright (passkey, keresés, vonalkód, AI-mock, offline szinkron)
 npm run build       # frontend + szerver bundle
-npm run secrets     # titokkeresés (secretlint)
 ```
 
-## Docker
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-```
-
-Az image multi-arch (`linux/arm64`, `linux/amd64`), a Pi-n is lefordul, de a kiadott
-verziókat a GitHub Container Registry-ből (`ghcr.io/mykrem/kaloria`) érdemes lehúzni.
-
-## Beállítások
-
-Minden beállítás környezeti változóból jön, lásd [.env.example](.env.example). Hibás
-`RP_ID` / `ORIGIN` / kulcs esetén az app érthető üzenettel leáll.
+Docker-image helyben: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`.
+Kiadás: a `vX.Y.Z` címke push-a után a CI multi-arch (amd64 + arm64) image-et tesz a GHCR-re
+(`latest`, `X.Y.Z`, `X.Y`, `X`), és GitHub Release-t készít a CHANGELOG alapján.
 
 ## Biztonság
 
-Lásd [SECURITY.md](SECURITY.md). A repóba titok nem kerülhet: a pre-commit hook
-(secretlint) és a CI (gitleaks) is ellenőrzi.
+Lásd [SECURITY.md](SECURITY.md). Szigorú CSP, CSRF-védelem, rate limit, EXIF-mentes képkezelés (a képeket
+alapból nem tároljuk), titokkeresés pre-commit hookkal (secretlint) és CI-ben (gitleaks).
 
 ## Licenc
 
