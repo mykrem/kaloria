@@ -9,6 +9,8 @@ import { RecoveryPage } from './pages/auth/Recovery';
 import { ProfilePage } from './pages/settings/Profile';
 import { PasskeysPage } from './pages/settings/Passkeys';
 import { Placeholder } from './pages/Placeholder';
+import { SearchPage } from './pages/Search';
+import { FoodFormPage } from './pages/FoodForm';
 
 const AdminPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminPage })));
 
@@ -70,7 +72,9 @@ const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <Placeholder title="Napló" /> },
-          { path: 'kereses', element: <Placeholder title="Keresés" /> },
+          { path: 'kereses', element: <SearchPage /> },
+          { path: 'elelmiszer/uj', element: <FoodFormPage /> },
+          { path: 'elelmiszer/:id/szerkesztes', element: <FoodFormPage /> },
           { path: 'rogzites', element: <Placeholder title="Rögzítés" /> },
           { path: 'statisztika', element: <Placeholder title="Statisztika" /> },
           { path: 'profil', element: <ProfilePage /> },
