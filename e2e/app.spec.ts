@@ -1,0 +1,145 @@
+import { devices } from '@playwright/test';
+import { expect, newSession, snap, test, type Session } from './fixtures';
+
+/**
+ * A fő felhasználói folyamatok egy közös, belépett munkamenetben (soros futás).
+ */
+test.describe.configure({ mode: 'serial' });
+
+let s: Session;
+const nav = () => s.page.getByRole('navigation', { name: 'Fő navigáció' });
+
+test.beforeAll(async ({ browser }) => {
+  s = await newSession(browser, {
+    ...devices['Pixel 7'],
+    deviceScaleFactor: 2,
+    locale: 'hu-HU',
+    timezoneId: 'Europe/Budapest',
+  });
+});
+test.afterAll(async () => {
+  await s.context.close();
+});
+
+test('első felhasználó: admin regisztráció passkey-jel és helyreállító kódok', async () => {
+  const { page } = s;
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/belepes/);
+  await snap(page, '01-elso-inditas');
+  await page.getByRole('button', { name: 'Admin fiók létrehozása' }).click();
+  await page.getByLabel('Felhasználónév').fill('anna');
+  await page.getByLabel('Megjelenített név (nem kötelező)').fill('Anna');
+  await page.getByRole('button', { name: 'Passkey létrehozása' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Helyreállító kódok' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Helyreállító kódok' }).getByRole('listitem')).toHaveCount(10);
+  await snap(page, '02-helyreallito-kodok');
+  const tovabb = page.getByRole('button', { name: 'Tovább' });
+  await expect(tovabb).toBeDisabled();
+  await page.getByLabel('Elmentettem a kódokat biztonságos helyre.').check();
+  await tovabb.click();
+  await expect(nav()).toBeVisible();
+
+  const creds = await s.auth.cdp.send('WebAuthn.getCredentials', { authenticatorId: s.auth.id });
+  expect(creds.credentials).toHaveLength(1);
+  expect(creds.credentials[0]!.isResidentCredential).toBe(true);
+});
+
+test('profil, passkey-lista, kilépés és belépés passkey-jel', async () => {
+  const { page } = s;
+  await page.getByRole('link', { name: 'Profil' }).click();
+  await expect(page.getByText('@anna')).toBeVisible();
+  await page.getByRole('link', { name: /Passkey-ek/ }).click();
+  await expect(page.getByText('10 / 10 felhasználatlan')).toBeVisible();
+  await snap(page, '03-passkeyek');
+
+  await page.getByRole('link', { name: 'Profil' }).click();
+  const logout = page.waitForResponse((r) => r.url().endsWith('/api/auth/logout') && r.ok());
+  await page.getByRole('button', { name: 'Kilépés' }).click();
+  await logout;
+  // A virtuális authenticator a conditional UI-t (autofill) azonnal kiszolgálhatja.
+  const btn = page.getByRole('button', { name: 'Belépés passkey-jel' });
+  // Ha a conditional UI nem léptetett be, a gombbal lépünk be.
+  const auto = await nav()
+    .waitFor({ timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!auto) await btn.click();
+  await expect(nav()).toBeVisible();
+});
+
+test('meghívó nélkül nem lehet regisztrálni (másik böngésző)', async ({ browser }) => {
+  const other = await newSession(browser);
+  await other.page.goto('/regisztracio');
+  await expect(other.page.getByLabel('Meghívókód')).toBeVisible();
+  await other.page.getByLabel('Felhasználónév').fill('bela');
+  await expect(other.page.getByRole('button', { name: 'Passkey létrehozása' })).toBeDisabled();
+  await other.context.close();
+});
+
+test('kézi felvitel, majd keresés ékezet nélkül', async () => {
+  const { page } = s;
+  await page.goto('/elelmiszer/uj');
+  await page.getByLabel('Név').fill('Túrós csusza');
+  await page.getByLabel('Energia').fill('265');
+  await page.getByLabel('Fehérje').fill('12,5');
+  await page.getByLabel('Szénhidrát').fill('30');
+  await page.getByLabel('Zsír', { exact: true }).fill('10');
+  await page.getByLabel('Adagméret').fill('350');
+  await page.getByRole('button', { name: 'Mentés az adatbázisba' }).click();
+  // mentés után a keresőben azonnal megnyílik
+  await expect(page.getByRole('dialog', { name: 'Túrós csusza' })).toBeVisible();
+  await expect(page.getByText('Saját').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+
+  await page.getByRole('searchbox').fill('turos csusza');
+  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  await snap(page, '04-kereses');
+});
+
+test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () => {
+  const { page } = s;
+  await page.route('**/api/foods/barcode/4006381333931', (route) =>
+    route.fulfill({
+      json: {
+        food: {
+          id: '00000000-0000-4000-8000-000000000001',
+          name: 'Teszt müzli',
+          brand: 'Próba Kft.',
+          barcode: '4006381333931',
+          source: 'off',
+          confidence: 0.75,
+          basis: 'g',
+          kcal: 380,
+          protein: 9,
+          carbs: 64,
+          sugar: 18,
+          fat: 8,
+          satFat: 1.5,
+          fiber: 7,
+          salt: 0.1,
+          servingSize: 45,
+          servingLabel: '1 adag (45 g)',
+          density: null,
+          ingredients: 'zabpehely, mazsola',
+          allergens: 'glutén',
+          imageUrl: null,
+          units: [],
+          mine: false,
+          favorite: false,
+        },
+      },
+    }),
+  );
+  await page.goto('/kereses');
+  await page.getByRole('button', { name: 'Vonalkód beolvasása' }).click();
+  await page.getByRole('button', { name: 'Kézi bevitel' }).click();
+  await page.getByLabel(/Vonalkód száma/).fill('4006381333931');
+  await page.getByRole('button', { name: 'Keresés', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: 'Teszt müzli' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByText('OFF')).toBeVisible();
+  await expect(dlg.getByText('Allergének:')).toBeVisible();
+  await snap(page, '05-vonalkod-talalat');
+  await page.unroute('**/api/foods/barcode/**');
+});

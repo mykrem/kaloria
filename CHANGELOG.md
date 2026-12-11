@@ -24,3 +24,11 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 - Rate limiting és felhasználónév-felsorolás elleni védelem a hitelesítési végpontokon.
 - Admin felület: felhasználók (szerep, letiltás, törlés), meghívók, regisztrációs mód.
 - Integrációs tesztek szoftveres WebAuthn authenticatorral, Playwright E2E virtuális authenticatorral.
+- Élelmiszer-adatbázis rétegzett kereséssel: saját/közösségi → Open Food Facts (magyar termékek
+  előnyben, egyedi User-Agent, 10/perc keresési korlát) → USDA FoodData Central (kulcs fejlécben).
+  Külső találatok helyi gyorsítótárban; forrás- és megbízhatósági jelvény.
+- Vonalkód-olvasás kamerával (natív BarcodeDetector, ZXing tartalék), EAN-13/EAN-8/UPC-A,
+  ellenőrzőjegy-vizsgálat, kézi bevitel, vaku.
+- Kézi élelmiszer-felvitel és -szerkesztés, makró–energia plauzibilitás-ellenőrzés, kedvencek.
+- Mértékegység-átváltás (g, dkg, kg, ml, cl, dl, l, evőkanál, kávéskanál, bögre, pohár, adag, darab)
+  sűrűséggel; tápérték-skálázás és -összegzés (Vitest-tel tesztelve).

@@ -16,7 +16,7 @@ export default defineConfig({
     timezoneId: 'Europe/Budapest',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Pixel 7'] } }],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'node e2e/server.mjs',
     url: `http://localhost:${PORT}/api/health`,
@@ -32,6 +32,7 @@ export default defineConfig({
       LOG_LEVEL: 'warn',
       STATIC_DIR: 'apps/web/dist',
       E2E: '1',
+      EXTERNAL_LOOKUPS: 'false',
     },
   },
 });
