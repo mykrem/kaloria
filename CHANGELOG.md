@@ -50,6 +50,10 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 - Költségkontroll: hívásnaplózás tokenekkel és becsült költséggel, felhasználónkénti napi limit, havi admin-összesítő.
 - Képek: kliensoldali kicsinyítés (1600 px, JPEG 0,8), szerveroldali típus/méret-ellenőrzés és EXIF/GPS-eltávolítás;
   elemzés után nem tároljuk, csak ha a felhasználó bekapcsolja.
+- Telepíthető PWA: manifest (maskable ikonokkal, gyorsindító parancsokkal), Workbox service worker
+  (injectManifest): előre gyorsítótárazott app shell, NetworkFirst API-gyorsítótár, offline indulás.
+- Telepítés gomb (beforeinstallprompt) és iOS-útmutató; értesítés új verzióról („Frissítés”).
+- Offline/szinkron jelző, Background Sync támogatás; kijelentkezéskor a helyi adatok törlése.
 
 ### Javítva
 

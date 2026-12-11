@@ -274,3 +274,24 @@ test('címke leolvasása (mock Grok) → előtöltött űrlap → mentés → ho
   await dlg.getByRole('button', { name: /Hozzáadás a naplóhoz/ }).click();
   await expect(page.getByRole('button', { name: /Zabfalat kakaós/ })).toBeVisible();
 });
+
+test('PWA: manifest, service worker, offline újraindítás gyorsítótárból', async () => {
+  const { page, context } = s;
+  const m = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(m).toMatchObject({ lang: 'hu', display: 'standalone', start_url: '/' });
+  expect(m.icons.some((i: { purpose: string }) => i.purpose === 'maskable')).toBe(true);
+
+  await page.goto('/');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+    timeout: 15_000,
+  });
+  await page.reload(); // a SW már kezeli az API-kéréseket → gyorsítótárba kerülnek
+  await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
+
+  // a szerver elérhetetlen (a Chromium a context.route-ot a service worker kéréseire is alkalmazza)
+  await context.route('**/api/**', (route) => route.abort('internetdisconnected'));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
+  await context.unroute('**/api/**');
+});

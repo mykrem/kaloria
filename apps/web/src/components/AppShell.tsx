@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { BarChart3, BookOpen, Camera, Search, UserRound } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { PwaBanners } from '../pwa';
 
 const items = [
   { to: '/', label: 'Napló', icon: BookOpen, end: true },
@@ -14,6 +15,7 @@ export function AppShell() {
   const nav = useNavigate();
   return (
     <div className="mx-auto min-h-dvh max-w-2xl">
+      <PwaBanners />
       <main className="px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
         <Outlet />
       </main>

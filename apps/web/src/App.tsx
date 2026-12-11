@@ -30,7 +30,21 @@ function Splash() {
 
 function RequireAuth() {
   const me = useMe();
-  if (me.isLoading) return <Splash />;
+  if (me.isPending && me.fetchStatus !== 'idle' && !me.isError) return <Splash />;
+  if (me.isError && me.data === undefined && (me.error as { status?: number }).status !== 401)
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-lg font-semibold">Nincs kapcsolat a szerverrel</p>
+        <p className="text-sm text-muted">Ellenőrizd az internetet, majd próbáld újra.</p>
+        <button
+          className="rounded-2xl border border-line px-4 py-2 font-medium"
+          onClick={() => void me.refetch()}
+        >
+          Újra
+        </button>
+      </div>
+    );
+  if (me.isPending) return <Splash />;
   if (!me.data) return <Navigate to="/belepes" replace />;
   if (me.data.recovery) return <Navigate to="/helyreallitas" replace />;
   return <Outlet />;

@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChefHat, ChevronRight, Fingerprint, LogOut, Scale, ShieldCheck, Target } from 'lucide-react';
 import { useMe, useSetMe } from '../../auth/useAuth';
 import { api } from '../../lib/api';
 import { Badge, Card, PageHeader, Section } from '../../components/ui';
 import { AiSettings } from './AiSettings';
+import { InstallCard } from '../../pwa';
+import { clearOutbox } from '../../lib/outbox';
 
 export function Row({
   to,
@@ -36,6 +39,7 @@ export function ProfilePage() {
   const me = useMe();
   const setMe = useSetMe();
   const nav = useNavigate();
+  const qc = useQueryClient();
   const u = me.data;
   return (
     <div className="space-y-5">
@@ -51,6 +55,8 @@ export function ProfilePage() {
           </p>
         </div>
       </Card>
+
+      <InstallCard />
 
       <Card className="divide-y divide-line overflow-hidden p-0">
         <Row
@@ -87,6 +93,10 @@ export function ProfilePage() {
         className="flex w-full items-center justify-center gap-2 rounded-2xl p-3 font-medium text-red-600"
         onClick={async () => {
           await api('/auth/logout', { body: {} }).catch(() => undefined);
+          // a felhasználói adatok ne maradjanak az eszközön
+          await clearOutbox().catch(() => undefined);
+          navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_USER_CACHE' });
+          qc.clear();
           setMe(null);
           nav('/belepes', { replace: true });
         }}
