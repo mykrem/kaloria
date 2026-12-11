@@ -1,0 +1,8 @@
+# Helyi build és futtatás: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  app:
+    image: kaloria:dev
+    build:
+      context: .
+      args:
+        APP_VERSION: dev

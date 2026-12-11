@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/dev-dist
+.git
+.github
+.husky
+.env
+.env.*
+data
+backups
+e2e
+playwright-report
+test-results
+docs/screenshots
+*.md
+!README.md

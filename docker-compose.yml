@@ -1,0 +1,33 @@
+# Kalória – éles futtatás. A konténer CSAK a 127.0.0.1-en érhető el;
+# a HTTPS-t a hoston futó cloudflared (Cloudflare Tunnel) adja.
+name: kaloria
+
+services:
+  app:
+    image: ghcr.io/mykrem/kaloria:${IMAGE_TAG:-latest}
+    container_name: kaloria
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      PORT: '8090'
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+    ports:
+      - '127.0.0.1:${APP_PORT:-8090}:8090'
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
