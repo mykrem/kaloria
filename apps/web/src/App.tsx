@@ -1,24 +1,88 @@
-import { useEffect, useState } from 'react';
-import type { Health } from '@kaloria/shared';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
+import { useMe } from './auth/useAuth';
+import { AppShell } from './components/AppShell';
+import { Spinner } from './components/ui';
+import { LoginPage } from './pages/auth/Login';
+import { RegisterPage } from './pages/auth/Register';
+import { RecoveryPage } from './pages/auth/Recovery';
+import { ProfilePage } from './pages/settings/Profile';
+import { PasskeysPage } from './pages/settings/Passkeys';
+import { Placeholder } from './pages/Placeholder';
+
+const AdminPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminPage })));
+
+function Splash() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center">
+      <Spinner />
+    </div>
+  );
+}
+
+function RequireAuth() {
+  const me = useMe();
+  if (me.isLoading) return <Splash />;
+  if (!me.data) return <Navigate to="/belepes" replace />;
+  if (me.data.recovery) return <Navigate to="/helyreallitas" replace />;
+  return <Outlet />;
+}
+
+function GuestOnly({ children }: { children: ReactNode }) {
+  const me = useMe();
+  if (me.isLoading) return <Splash />;
+  if (me.data && !me.data.recovery) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function RequireAdmin() {
+  const me = useMe();
+  if (me.data?.role !== 'admin') return <Navigate to="/" replace />;
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Outlet />
+    </Suspense>
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    path: '/belepes',
+    element: (
+      <GuestOnly>
+        <LoginPage />
+      </GuestOnly>
+    ),
+  },
+  {
+    path: '/regisztracio',
+    element: (
+      <GuestOnly>
+        <RegisterPage />
+      </GuestOnly>
+    ),
+  },
+  { path: '/helyreallitas', element: <RecoveryPage /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <AppShell />,
+        children: [
+          { index: true, element: <Placeholder title="Napló" /> },
+          { path: 'kereses', element: <Placeholder title="Keresés" /> },
+          { path: 'rogzites', element: <Placeholder title="Rögzítés" /> },
+          { path: 'statisztika', element: <Placeholder title="Statisztika" /> },
+          { path: 'profil', element: <ProfilePage /> },
+          { path: 'profil/passkeyek', element: <PasskeysPage /> },
+          { element: <RequireAdmin />, children: [{ path: 'admin', element: <AdminPage /> }] },
+        ],
+      },
+    ],
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+]);
 
 export function App() {
-  const [health, setHealth] = useState<Health | null>(null);
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => r.json() as Promise<Health>)
-      .then(setHealth)
-      .catch(() => setHealth(null));
-  }, []);
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
-      <img src="/favicon.svg" alt="" className="h-16 w-16" />
-      <h1 className="text-3xl font-semibold tracking-tight">Kalória</h1>
-      <p className="text-muted">Étel-analizátor és kalóriakövető</p>
-      <p className="text-sm text-muted" aria-live="polite">
-        {health
-          ? `Szerver: ${health.status === 'ok' ? 'rendben' : 'hibás'} · v${health.version}`
-          : 'Kapcsolódás…'}
-      </p>
-    </main>
-  );
+  return <RouterProvider router={router} />;
 }
