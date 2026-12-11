@@ -19,6 +19,7 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 - 🏷️ **Tápérték-címke beolvasása** és mentése saját ételként, vonalkóddal együtt
 - 🗣️ **Szöveges vagy diktált rögzítés** („reggelire 2 tojásos rántotta és egy kakaós csiga”)
 - 🔎 **Rétegzett keresés**: saját adatbázis → Open Food Facts → USDA FoodData Central (magyar fordítással)
+- 🇭🇺 **„Csak magyar” szűrő** és az Open Food Facts magyar termékeinek letöltése a saját adatbázisba (admin)
 - 📷 **Vonalkód-olvasás** kamerával
 - 📒 Napló étkezésenként, kedvencek, legutóbbiak, másolás előző napról, víz, receptek
 - 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend

@@ -175,6 +175,9 @@ export const foods = sqliteTable(
     allergens: text('allergens'),
     externalId: text('external_id'),
     lang: text('lang'),
+    /** magyar termék/étel: a felhasználók saját tételei mindig, az OFF-termékek ha Magyarországon kaphatók
+     *  (countries_tags, magyar név, 599-es vonalkód), az USDA-tételek soha */
+    hu: integer('hu', { mode: 'boolean' }).notNull().default(true),
     /** közösségi: a szerver többi felhasználója is látja */
     shared: integer('shared', { mode: 'boolean' }).notNull().default(true),
     imageUrl: text('image_url'),
@@ -186,6 +189,7 @@ export const foods = sqliteTable(
     index('foods_barcode_idx').on(t.barcode),
     index('foods_name_idx').on(t.nameNorm),
     index('foods_owner_idx').on(t.ownerId),
+    index('foods_hu_idx').on(t.hu),
     uniqueIndex('foods_ext_uq').on(t.source, t.externalId),
   ],
 );

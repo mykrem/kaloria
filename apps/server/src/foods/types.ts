@@ -15,4 +15,6 @@ export interface ExternalFood extends Nutrients {
   allergens: string | null;
   imageUrl: string | null;
   lang: string | null;
+  /** magyar termék (szűrőhöz) */
+  hu: boolean;
 }

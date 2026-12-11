@@ -112,76 +112,57 @@ export function DiaryPage() {
         </button>
       </header>
 
-      {/* Összesítő */}
-      <Card className="flex items-center gap-5 p-5">
-        {d ? (
-          <CalorieRing eaten={d.totals.kcal} goal={goal?.kcal ?? null} />
-        ) : (
-          <Skeleton className="h-[168px] w-[168px] rounded-full" />
-        )}
-        <div className="flex-1 space-y-3">
-          <div className="flex justify-between text-sm">
-            <div>
-              <p className="text-muted">Bevitel</p>
-              <p className="text-lg font-semibold tabular-nums">{num(d?.totals.kcal ?? 0)}</p>
+      {/* Összesítő: energia + makrók */}
+      <Card className="space-y-4 p-5">
+        <div className="flex items-center gap-5">
+          {d ? (
+            <CalorieRing eaten={d.totals.kcal} goal={goal?.kcal ?? null} />
+          ) : (
+            <Skeleton className="h-[168px] w-[168px] rounded-full" />
+          )}
+          <div className="flex-1 space-y-3">
+            <div className="flex justify-between text-sm">
+              <div>
+                <p className="text-muted">Bevitel</p>
+                <p className="text-lg font-semibold tabular-nums">{num(d?.totals.kcal ?? 0)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-muted">Cél</p>
+                <p className="text-lg font-semibold tabular-nums">{goal ? num(goal.kcal) : '–'}</p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className="text-muted">Cél</p>
-              <p className="text-lg font-semibold tabular-nums">{goal ? num(goal.kcal) : '–'}</p>
-            </div>
+            <MacroBar
+              label="Fehérje"
+              value={d?.totals.protein ?? 0}
+              goal={goal?.protein}
+              color="bg-protein"
+            />
+            <MacroBar label="Szénhidrát" value={d?.totals.carbs ?? 0} goal={goal?.carbs} color="bg-carbs" />
+            <MacroBar label="Zsír" value={d?.totals.fat ?? 0} goal={goal?.fat} color="bg-fat" />
           </div>
-          <MacroBar label="Fehérje" value={d?.totals.protein ?? 0} goal={goal?.protein} color="bg-protein" />
-          <MacroBar label="Szénhidrát" value={d?.totals.carbs ?? 0} goal={goal?.carbs} color="bg-carbs" />
-          <MacroBar label="Zsír" value={d?.totals.fat ?? 0} goal={goal?.fat} color="bg-fat" />
         </div>
-      </Card>
-
-      {!goal && d && (
-        <Link
-          to="/celok"
-          className="block rounded-2xl border border-dashed border-brand-500/50 p-3 text-center text-sm font-medium text-brand-700 dark:text-brand-300"
+        <dl
+          className="grid grid-cols-4 gap-2 border-t border-line pt-3 text-center"
+          data-testid="macro-details"
         >
-          Állítsd be a napi célodat →
-        </Link>
-      )}
-
-      {day.isLoading &&
-        [0, 1, 2].map((i) => (
-          <Card key={i} className="space-y-3">
-            <Skeleton className="h-5 w-1/3" />
-            <Skeleton className="h-10" />
-          </Card>
-        ))}
-
-      {day.isError && !d && (
-        <Card className="text-center text-sm text-muted">
-          Nem sikerült betölteni a napot. {errorMessage(day.error)}
-        </Card>
-      )}
-
-      {meals.map((m) => {
-        const list = byMeal.get(m.id) ?? [];
-        const total = sumNutrients(list);
-        return (
-          <MealSection
-            key={m.id}
-            title={m.name}
-            entries={list}
-            kcal={total.kcal}
-            onAdd={() => nav(`/hozzaadas?datum=${date}&etkezes=${m.id}`)}
-            onEdit={setEditing}
-          />
-        );
-      })}
-      {orphan.length > 0 && (
-        <MealSection
-          title="Egyéb"
-          entries={orphan}
-          kcal={sumNutrients(orphan).kcal}
-          onAdd={() => nav(`/hozzaadas?datum=${date}`)}
-          onEdit={setEditing}
-        />
-      )}
+          {(
+            [
+              ['Cukor', d?.totals.sugar, null, 'g'],
+              ['Telített zsír', d?.totals.satFat, null, 'g'],
+              ['Rost', d?.totals.fiber, goal?.fiber ?? null, 'g'],
+              ['Só', d?.totals.salt, goal?.salt ?? null, 'g'],
+            ] as const
+          ).map(([label, v, g, unit]) => (
+            <div key={label} className="min-w-0">
+              <dt className="truncate text-xs text-muted">{label}</dt>
+              <dd className="text-sm font-semibold tabular-nums">
+                {num(v ?? 0, 1)}
+                {g ? <span className="font-normal text-muted"> / {num(g)}</span> : null} {unit}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
 
       {/* Víz */}
       {d && (
@@ -228,6 +209,53 @@ export function DiaryPage() {
             ))}
           </div>
         </Card>
+      )}
+
+      {!goal && d && (
+        <Link
+          to="/celok"
+          className="block rounded-2xl border border-dashed border-brand-500/50 p-3 text-center text-sm font-medium text-brand-700 dark:text-brand-300"
+        >
+          Állítsd be a napi célodat →
+        </Link>
+      )}
+
+      {day.isLoading &&
+        [0, 1, 2].map((i) => (
+          <Card key={i} className="space-y-3">
+            <Skeleton className="h-5 w-1/3" />
+            <Skeleton className="h-10" />
+          </Card>
+        ))}
+
+      {day.isError && !d && (
+        <Card className="text-center text-sm text-muted">
+          Nem sikerült betölteni a napot. {errorMessage(day.error)}
+        </Card>
+      )}
+
+      {meals.map((m) => {
+        const list = byMeal.get(m.id) ?? [];
+        const total = sumNutrients(list);
+        return (
+          <MealSection
+            key={m.id}
+            title={m.name}
+            entries={list}
+            kcal={total.kcal}
+            onAdd={() => nav(`/hozzaadas?datum=${date}&etkezes=${m.id}`)}
+            onEdit={setEditing}
+          />
+        );
+      })}
+      {orphan.length > 0 && (
+        <MealSection
+          title="Egyéb"
+          entries={orphan}
+          kcal={sumNutrients(orphan).kcal}
+          onAdd={() => nav(`/hozzaadas?datum=${date}`)}
+          onEdit={setEditing}
+        />
       )}
 
       <EditEntrySheet entry={editing} meals={meals} onClose={() => setEditing(null)} />

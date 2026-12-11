@@ -5,6 +5,24 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+### Hozzáadva
+
+- **„Csak magyar” szűrő** a keresésben: hazai termékek (Open Food Facts: Magyarországon kapható, magyar
+  nevű vagy 599-es vonalkódú) és a saját ételek; az USDA ilyenkor kimarad. A választás megmarad.
+- **Open Food Facts magyar termékimport** (Admin → Élelmiszer-adatbázis): népszerűség szerint 2 000 /
+  5 000 / 20 000 termék letöltése a saját adatbázisba, folyamatjelzővel, leállíthatóan, az OFF
+  keresési korlátját betartva; a meglévő tételeket frissíti.
+- A napló összesítője a cukrot, a telített zsírt, a rostot és a sót is mutatja (rost- és sócéllal).
+- Feltűnő frissítési ablak, amikor új verzió jelenik meg; „Később” után a következő megnyitáskor újra kérdez.
+
+### Módosítva
+
+- A víz a napló tetején, közvetlenül az összesítő alatt van.
+- A PWA indításkor, minden előtérbe hozáskor és 15 percenként keres frissítést (korábban óránként), és
+  összeveti a saját verzióját a szerverével.
+
 ## [1.1.0] - 2026-12-11
 
 ### Módosítva
@@ -105,6 +123,7 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/mykrem/kaloria/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/mykrem/kaloria/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mykrem/kaloria/releases/tag/v1.0.0

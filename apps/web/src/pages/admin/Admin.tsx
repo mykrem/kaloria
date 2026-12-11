@@ -10,6 +10,7 @@ import { useMe } from '../../auth/useAuth';
 import { cn } from '../../lib/cn';
 import { AdminAiSection } from './AdminAi';
 import { AdminSystemSection } from './AdminSystem';
+import { AdminFoodDataSection } from './AdminFoodData';
 
 interface Invite {
   id: string;
@@ -171,6 +172,10 @@ export function AdminPage() {
 
       <Section title="Rendszer és mentések">
         <AdminSystemSection />
+      </Section>
+
+      <Section title="Élelmiszer-adatbázis">
+        <AdminFoodDataSection />
       </Section>
 
       <Section title="AI (Groq)">

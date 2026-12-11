@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { count, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { foods, logEntries, users } from '../db/schema.js';
 import { BACKUP_RE, createBackup, listBackups, pruneBackups } from '../lib/backup.js';
@@ -27,6 +27,12 @@ export async function adminSystemRoutes(app: FastifyInstance) {
         users: db.select({ c: count() }).from(users).get()?.c ?? 0,
         entries: db.select({ c: count() }).from(logEntries).where(isNull(logEntries.deletedAt)).get()?.c ?? 0,
         foods: db.select({ c: count() }).from(foods).get()?.c ?? 0,
+        offHuFoods:
+          db
+            .select({ c: count() })
+            .from(foods)
+            .where(and(eq(foods.source, 'off'), eq(foods.hu, true)))
+            .get()?.c ?? 0,
       },
       backup: {
         hour: app.config.BACKUP_HOUR,
@@ -35,6 +41,28 @@ export async function adminSystemRoutes(app: FastifyInstance) {
         count: backups.length,
       },
     };
+  });
+
+  // ---------------------------------------------------------- Open Food Facts magyar termékimport
+  app.get('/api/admin/off-import', pre, async () => app.offImport.view());
+
+  app.post(
+    '/api/admin/off-import',
+    { ...pre, config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    async (req) => {
+      const { max } = parse(
+        z.object({ max: z.number().int().min(100).max(100_000).default(5000) }),
+        req.body ?? {},
+      );
+      app.offImport.start(max);
+      req.log.info({ max }, 'OFF import indítva');
+      return app.offImport.view();
+    },
+  );
+
+  app.delete('/api/admin/off-import', pre, async () => {
+    app.offImport.cancel();
+    return app.offImport.view();
   });
 
   app.get('/api/admin/backups', pre, async () => ({ backups: await listBackups(app) }));

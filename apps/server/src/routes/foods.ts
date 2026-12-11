@@ -9,11 +9,13 @@ import { OpenFoodFacts } from '../foods/off.js';
 import { Usda } from '../foods/usda.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { UpstreamError } from '../lib/http.js';
+import { OffImporter } from '../foods/off-import.js';
 import { parse } from '../lib/validate.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     foods: FoodService;
+    offImport: OffImporter;
   }
 }
 
@@ -36,6 +38,8 @@ export const foodsPlugin = fp(async (app: FastifyInstance) => {
     log: app.log,
   });
   app.decorate('foods', service);
+  app.decorate('offImport', new OffImporter(app, app.overrides.offImportDelayMs ?? 7000));
+  app.addHook('onClose', async () => app.offImport.cancel());
 });
 
 export async function foodRoutes(app: FastifyInstance) {
@@ -45,11 +49,15 @@ export async function foodRoutes(app: FastifyInstance) {
     '/api/foods/search',
     { ...pre, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
     async (req) => {
-      const { q, external } = parse(
-        z.object({ q: z.string().trim().min(1).max(100), external: z.enum(['0', '1']).optional() }),
+      const { q, external, hu } = parse(
+        z.object({
+          q: z.string().trim().min(1).max(100),
+          external: z.enum(['0', '1']).optional(),
+          hu: z.enum(['0', '1']).optional(),
+        }),
         req.query,
       );
-      return app.foods.search(q, req.user!.id, { external: external !== '0' });
+      return app.foods.search(q, req.user!.id, { external: external !== '0', hu: hu === '1' });
     },
   );
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import { cn } from '../lib/cn';
 import { Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 'lucide-react';
 import { SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
@@ -86,16 +87,26 @@ export function SearchPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dq]);
 
+  // „Csak magyar”: a választás megmarad (localStorage)
+  const [huOnly, setHuOnly] = useState(() => localStorage.getItem('kaloria.huOnly') === '1');
+  const toggleHu = () =>
+    setHuOnly((v) => {
+      localStorage.setItem('kaloria.huOnly', v ? '0' : '1');
+      return !v;
+    });
+  const huParam = huOnly ? '&hu=1' : '';
+
   const local = useQuery({
-    queryKey: ['search', dq, 'local'],
+    queryKey: ['search', dq, 'local', huOnly],
     queryFn: ({ signal }) =>
-      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}&external=0`, { signal }),
+      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}&external=0${huParam}`, { signal }),
     enabled: dq.length > 0,
     placeholderData: (prev) => prev,
   });
   const full = useQuery({
-    queryKey: ['search', dq, 'full'],
-    queryFn: ({ signal }) => api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}`, { signal }),
+    queryKey: ['search', dq, 'full', huOnly],
+    queryFn: ({ signal }) =>
+      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}${huParam}`, { signal }),
     enabled: dq.length >= 3,
     staleTime: 5 * 60_000,
   });
@@ -160,6 +171,29 @@ export function SearchPage({
             loading={barcodeBusy}
             icon={!barcodeBusy && <Barcode className="h-5 w-5" />}
           />
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={huOnly}
+            data-testid="hu-filter"
+            onClick={toggleHu}
+            className={cn(
+              'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors',
+              huOnly
+                ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-400 dark:bg-brand-400 dark:text-brand-950'
+                : 'border-line bg-card text-muted',
+            )}
+          >
+            <span aria-hidden className="flex h-3 w-4 flex-col overflow-hidden rounded-[2px]">
+              <span className="flex-1 bg-[#ce2939]" />
+              <span className="flex-1 bg-white" />
+              <span className="flex-1 bg-[#477050]" />
+            </span>
+            Csak magyar
+          </button>
+          {huOnly && <span className="text-xs text-muted">Hazai termékek és saját ételek</span>}
         </div>
       </div>
 

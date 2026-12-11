@@ -81,6 +81,7 @@ export function mapFdcFood(f: FdcFood): ExternalFood | null {
     allergens: null,
     imageUrl: null,
     lang: 'en',
+    hu: false,
   };
 }
 

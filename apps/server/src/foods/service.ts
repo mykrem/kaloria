@@ -103,7 +103,7 @@ export class FoodService {
   }
 
   /** Helyi keresés: saját és közösségi tételek + gyorsítótárazott külső találatok. */
-  searchLocal(q: string, userId: string, limit = 30): FoodRow[] {
+  searchLocal(q: string, userId: string, limit = 30, huOnly = false): FoodRow[] {
     const norm = normalizeName(q);
     if (!norm) return [];
     // a nameNorm a nevet és a márkát is tartalmazza; % és _ nem lehet a mintában
@@ -118,7 +118,7 @@ export class FoodService {
     return this.d.db
       .select()
       .from(foods)
-      .where(and(this.visible(userId), ...conds))
+      .where(and(this.visible(userId), ...conds, huOnly ? eq(foods.hu, true) : undefined))
       .orderBy(
         // előre: a saját, a név elején egyező, a saját forrású, a megbízhatóbb, a rövidebb nevű
         desc(sql`${foods.ownerId} = ${userId}`),
@@ -157,6 +157,7 @@ export class FoodService {
       imageUrl: f.imageUrl,
       externalId: f.externalId,
       lang: f.lang,
+      hu: f.hu,
       shared: true,
       fetchedAt: new Date(),
     };
@@ -176,9 +177,14 @@ export class FoodService {
    * Rétegzett keresés: 1. saját/közösségi, 2. Open Food Facts, 3. USDA (angol fordítással).
    * A külső források hibája nem akasztja meg a keresést – a választ forrásonkénti állapottal adjuk.
    */
-  async search(q: string, userId: string, opts: { external?: boolean } = {}): Promise<SearchResult> {
+  async search(
+    q: string,
+    userId: string,
+    opts: { external?: boolean; hu?: boolean } = {},
+  ): Promise<SearchResult> {
     const sources: SearchResult['sources'] = [];
-    const local = this.searchLocal(q, userId);
+    const hu = Boolean(opts.hu);
+    const local = this.searchLocal(q, userId, 30, hu);
     const seen = new Set(local.map((r) => r.id));
     const rows = [...local];
     sources.push({ source: 'own', count: local.length });
@@ -186,7 +192,7 @@ export class FoodService {
     const wantExternal = opts.external !== false && normalizeName(q).length >= 3;
     if (wantExternal && local.filter((r) => r.source !== 'usda').length < 8) {
       try {
-        const offItems = await this.d.off.search(q);
+        const offItems = await this.d.off.search(q, 20, hu);
         let added = 0;
         for (const f of offItems) {
           const row = this.upsertExternal(f);
@@ -203,7 +209,8 @@ export class FoodService {
       }
     }
 
-    if (wantExternal && this.d.usda.configured && rows.length < 10) {
+    // az USDA amerikai adatbázis: a magyar szűrőnél kimarad
+    if (wantExternal && !hu && this.d.usda.configured && rows.length < 10) {
       try {
         const en = isLikelyEnglish(q) ? q : ((await this.d.translate?.(q)) ?? null);
         if (en) {
@@ -225,6 +232,15 @@ export class FoodService {
       }
     }
     return { items: this.toDto(rows.slice(0, 50), userId), sources };
+  }
+
+  /** Egy oldal magyar OFF-termék betöltése a helyi adatbázisba (import). */
+  async importOffPage(page: number, pageSize: number) {
+    const r = await this.d.off.listHungarian(page, pageSize);
+    this.d.db.transaction(() => {
+      for (const f of r.products) this.upsertExternal(f);
+    });
+    return { count: r.count, received: r.received, imported: r.products.length };
   }
 
   /** Vonalkód: helyi (saját/címke előnyben) → Open Food Facts. */

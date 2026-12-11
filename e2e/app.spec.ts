@@ -96,6 +96,17 @@ test('kézi felvitel, majd keresés ékezet nélkül', async () => {
   await page.getByRole('searchbox').fill('turos csusza');
   await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
   await snap(page, '04-kereses');
+
+  // „Csak magyar” szűrő: a saját étel magyarnak számít, a választás megmarad
+  const huReq = page.waitForRequest((r) => r.url().includes('/api/foods/search') && r.url().includes('hu=1'));
+  await page.getByTestId('hu-filter').click();
+  await huReq;
+  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('hu-filter').click();
+  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'false');
 });
 
 test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () => {
@@ -174,6 +185,14 @@ test('napló: étel hozzáadása keresésből, víz', async () => {
   await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
   await page.getByRole('button', { name: '250 ml' }).click();
   await expect(page.getByText(/0,25 l/)).toBeVisible();
+  // összesítő: makrók részletesen; a víz közvetlenül alatta, az étkezések előtt
+  const details = page.getByTestId('macro-details');
+  await expect(details.getByText('Rost')).toBeVisible();
+  await expect(details.getByText('Só')).toBeVisible();
+  const water = await page.getByText('Víz', { exact: true }).boundingBox();
+  const breakfast = await page.getByRole('button', { name: 'Hozzáadás: Reggeli' }).boundingBox();
+  expect(water!.y).toBeLessThan(breakfast!.y);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await snap(page, '07-naplo');
 });
 
@@ -314,6 +333,8 @@ test('admin: mentés készítése; adatexport', async () => {
   await page.getByRole('button', { name: 'Mentés most' }).click();
   await expect(page.getByText('Mentés elkészült')).toBeVisible();
   await expect(page.getByRole('link', { name: /kaloria-.*\.db\.gz letöltése/ }).first()).toBeVisible();
+  await expect(page.getByText('Magyar termékek (Open Food Facts)')).toBeVisible();
+  await expect(page.getByRole('button', { name: /5\s?000 termék/ })).toBeVisible();
 
   const csv = await page.request.get('/api/account/export?format=csv');
   expect(csv.headers()['content-type']).toContain('text/csv');
