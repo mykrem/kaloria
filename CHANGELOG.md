@@ -5,6 +5,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
 ### Hozzáadva
 
 - Projektváz: Fastify + SQLite (WAL) backend, React + Vite frontend, npm workspaces.
@@ -60,9 +62,27 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
   (idempotens, más szerverről is), fiók végleges törlése megerősítéssel.
 - Napi automatikus SQLite online mentés gzip-pel, 14 napos megőrzéssel; admin: rendszerinfó, „Mentés most”,
   mentések letöltése; `node dist/server.js backup` parancs a szkriptekhez.
+- `install.sh` (curl | bash): rendszerellenőrzés, Docker-telepítés engedéllyel, interaktív `.env`
+  (rejtett kulcsbevitel, portfoglaltság-ellenőrzés, véletlen kulcsok), health-várakozás, cloudflared-szabály
+  mentéssel, validálással és visszaállítással, `route dns` felajánlása, opcionális systemd mentés-időzítő;
+  `--non-interactive` mód.
+- Üzemeltető szkriptek: `update.sh` (mentés, health-ellenőrzés, automatikus visszaállás), `backup.sh`,
+  `restore.sh` (előtte-mentéssel), `uninstall.sh` (adatok megtartásával, `--purge`).
+- Release workflow: `vX.Y.Z` címkére multi-arch (amd64 + arm64) image a GHCR-re (`latest`, `X.Y.Z`, `X.Y`,
+  `X`), SBOM és provenance, GitHub Release a változásnaplóból.
+- Biztonsági tesztek: fejlécek/CSP, CSRF, jogosultság nélküli hozzáférés, méretkorlát, titokszivárgás.
 
 ### Javítva
 
 - Az offline sor (outbox) a szinkron közben érkezett tételeket is azonnal elküldi.
 - Felhasználó törlésekor a privát ételei és receptjei is törlődnek (korábban tulajdonos nélkül
   mindenki számára láthatóvá váltak volna).
+- A service worker CSP-je engedi az Open Food Facts termékképek gyorsítótárazását (`connect-src`).
+- A mentésfájlok neve másodpercet is tartalmaz, így az egy percen belüli mentések nem írják felül egymást.
+
+### Biztonság
+
+- A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
+
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/mykrem/kaloria/releases/tag/v1.0.0
