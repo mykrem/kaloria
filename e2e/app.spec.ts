@@ -295,3 +295,43 @@ test('PWA: manifest, service worker, offline újraindítás gyorsítótárból',
   await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
   await context.unroute('**/api/**');
 });
+
+test('statisztika és heti AI-összefoglaló (mock Grok)', async () => {
+  const { page } = s;
+  await page.goto('/statisztika');
+  await expect(page.getByRole('heading', { name: 'Statisztika' })).toBeVisible();
+  await expect(page.getByText('Átlagos bevitel')).toBeVisible();
+  await expect(page.getByRole('img', { name: /Napi energiabevitel/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Táblázat' }).click();
+  await expect(page.getByRole('cell', { name: /2026|\d{4}\. \d{2}\. \d{2}\./ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Diagram' }).click();
+  await snap(page, '10-statisztika');
+});
+
+test('admin: mentés készítése; adatexport', async () => {
+  const { page } = s;
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Mentés most' }).click();
+  await expect(page.getByText('Mentés elkészült')).toBeVisible();
+  await expect(page.getByRole('link', { name: /kaloria-.*\.db\.gz letöltése/ }).first()).toBeVisible();
+
+  const csv = await page.request.get('/api/account/export?format=csv');
+  expect(csv.headers()['content-type']).toContain('text/csv');
+  expect(await csv.text()).toContain('Rántott csirkemell');
+  await page.goto('/profil/adatok');
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Teljes export (JSON)' }).click();
+  expect((await dl).suggestedFilename()).toMatch(/^kaloria-export-.*\.json$/);
+});
+
+test('fiók törlése megerősítéssel (utolsó lépés)', async () => {
+  const { page } = s;
+  await page.goto('/profil/adatok');
+  await page.getByRole('button', { name: 'Fiók törlése' }).click();
+  const btn = page.getByRole('button', { name: 'Végleges törlés' });
+  await expect(btn).toBeDisabled();
+  await page.getByLabel(/Írd be a felhasználóneved/).fill('anna');
+  await btn.click();
+  await expect(page).toHaveURL(/\/belepes/);
+  expect((await (await page.request.get('/api/auth/me')).json()).user).toBeNull();
+});

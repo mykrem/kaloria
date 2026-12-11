@@ -21,6 +21,9 @@ import { goalRoutes } from './routes/goals.js';
 import { recipeRoutes } from './routes/recipes.js';
 import { aiRoutes } from './routes/ai.js';
 import { adminAiRoutes } from './routes/admin-ai.js';
+import { adminSystemRoutes } from './routes/admin-system.js';
+import { accountRoutes } from './routes/account.js';
+import { statsRoutes } from './routes/stats.js';
 import { Grok } from './ai/grok.js';
 import type { OpenFoodFacts } from './foods/off.js';
 import type { Usda } from './foods/usda.js';
@@ -190,6 +193,9 @@ export async function buildApp({
   await app.register(recipeRoutes);
   await app.register(aiRoutes);
   await app.register(adminAiRoutes);
+  await app.register(adminSystemRoutes);
+  await app.register(accountRoutes);
+  await app.register(statsRoutes);
 
   // ------------------------------------------------------------ statikus frontend (SPA)
   const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;

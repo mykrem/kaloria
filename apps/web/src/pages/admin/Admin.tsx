@@ -9,6 +9,7 @@ import { useToast } from '../../components/toast';
 import { useMe } from '../../auth/useAuth';
 import { cn } from '../../lib/cn';
 import { AdminAiSection } from './AdminAi';
+import { AdminSystemSection } from './AdminSystem';
 
 interface Invite {
   id: string;
@@ -166,6 +167,10 @@ export function AdminPage() {
             </div>
           ))}
         </Card>
+      </Section>
+
+      <Section title="Rendszer és mentések">
+        <AdminSystemSection />
       </Section>
 
       <Section title="AI (xAI Grok)">

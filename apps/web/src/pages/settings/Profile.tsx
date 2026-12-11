@@ -1,7 +1,16 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChefHat, ChevronRight, Fingerprint, LogOut, Scale, ShieldCheck, Target } from 'lucide-react';
+import {
+  ChefHat,
+  ChevronRight,
+  Database,
+  Fingerprint,
+  LogOut,
+  Scale,
+  ShieldCheck,
+  Target,
+} from 'lucide-react';
 import { useMe, useSetMe } from '../../auth/useAuth';
 import { api } from '../../lib/api';
 import { Badge, Card, PageHeader, Section } from '../../components/ui';
@@ -70,6 +79,12 @@ export function ProfilePage() {
       </Card>
 
       <Card className="divide-y divide-line overflow-hidden p-0">
+        <Row
+          to="/profil/adatok"
+          icon={<Database className="h-5 w-5" />}
+          title="Adataim"
+          subtitle="Export, import, fióktörlés"
+        />
         <Row
           to="/profil/passkeyek"
           icon={<Fingerprint className="h-5 w-5" />}

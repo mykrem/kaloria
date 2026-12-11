@@ -54,7 +54,15 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
   (injectManifest): előre gyorsítótárazott app shell, NetworkFirst API-gyorsítótár, offline indulás.
 - Telepítés gomb (beforeinstallprompt) és iOS-útmutató; értesítés új verzióról („Frissítés”).
 - Offline/szinkron jelző, Background Sync támogatás; kijelentkezéskor a helyi adatok törlése.
+- Statisztika (7/30/90 nap): napi energia a célvonallal, átlagok, makróarány, testsúly, legtöbb energiát adó
+  ételek, táblázatnézet; heti AI-összefoglaló. Diagramszínek validált, színtévesztő-barát palettával.
+- Adataim: napló CSV-ben (magyar Excelhez: BOM, pontosvessző, tizedesvessző), teljes JSON-export és -import
+  (idempotens, más szerverről is), fiók végleges törlése megerősítéssel.
+- Napi automatikus SQLite online mentés gzip-pel, 14 napos megőrzéssel; admin: rendszerinfó, „Mentés most”,
+  mentések letöltése; `node dist/server.js backup` parancs a szkriptekhez.
 
 ### Javítva
 
 - Az offline sor (outbox) a szinkron közben érkezett tételeket is azonnal elküldi.
+- Felhasználó törlésekor a privát ételei és receptjei is törlődnek (korábban tulajdonos nélkül
+  mindenki számára láthatóvá váltak volna).

@@ -7,6 +7,7 @@ import { conflict, notFound } from '../lib/errors.js';
 import { humanCode } from '../lib/crypto.js';
 import { parse } from '../lib/validate.js';
 import { codeHash } from '../auth/routes.js';
+import { deleteUserCompletely } from '../lib/account.js';
 
 const IdParam = z.object({ id: z.string().uuid() });
 
@@ -140,7 +141,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const target = app.db.select().from(users).where(eq(users.id, id)).get();
     if (!target) throw notFound('Nincs ilyen felhasználó.');
     if (target.role === 'admin' && adminCount(id) === 0) throw conflict('Az utolsó admin nem törölhető.');
-    app.db.delete(users).where(eq(users.id, id)).run();
+    await deleteUserCompletely(app, id);
     req.log.warn({ userId: id }, 'felhasználó törölve (admin)');
     return { users: listUsers() };
   });

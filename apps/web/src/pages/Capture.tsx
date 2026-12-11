@@ -504,8 +504,8 @@ function MealResult({
                   className="h-9 w-20 rounded-xl border border-line bg-card px-2 text-right tabular-nums"
                 />
                 <span className="text-muted">g</span>
-                <span className="flex-1 truncate text-muted">
-                  <MacroLine n={it} />
+                <span className="flex-1 truncate text-muted tabular-nums">
+                  F {num(it.protein)} · Sz {num(it.carbs)} · Zs {num(it.fat)}
                 </span>
                 <span className="w-14 shrink-0">
                   <ConfidenceMeter value={it.confidence} />

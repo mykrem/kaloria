@@ -8,15 +8,16 @@ import { RegisterPage } from './pages/auth/Register';
 import { RecoveryPage } from './pages/auth/Recovery';
 import { ProfilePage } from './pages/settings/Profile';
 import { PasskeysPage } from './pages/settings/Passkeys';
-import { Placeholder } from './pages/Placeholder';
 import { SearchPage } from './pages/Search';
 import { FoodFormPage } from './pages/FoodForm';
 import { DiaryPage } from './pages/Diary';
 import { CapturePage } from './pages/Capture';
+import { DataPage } from './pages/settings/Data';
 import { AddFoodPage } from './pages/AddFood';
 import { GoalsPage } from './pages/Goals';
 import { RecipeEditPage, RecipesPage } from './pages/Recipes';
 
+const StatsPage = lazy(() => import('./pages/Stats'));
 const BodyPage = lazy(() => import('./pages/Body').then((m) => ({ default: m.BodyPage })));
 const AdminPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminPage })));
 
@@ -109,7 +110,15 @@ const router = createBrowserRouter([
           { path: 'elelmiszer/uj', element: <FoodFormPage /> },
           { path: 'elelmiszer/:id/szerkesztes', element: <FoodFormPage /> },
           { path: 'rogzites', element: <CapturePage /> },
-          { path: 'statisztika', element: <Placeholder title="Statisztika" /> },
+          {
+            path: 'statisztika',
+            element: (
+              <Suspense fallback={<Spinner />}>
+                <StatsPage />
+              </Suspense>
+            ),
+          },
+          { path: 'profil/adatok', element: <DataPage /> },
           { path: 'profil', element: <ProfilePage /> },
           { path: 'profil/passkeyek', element: <PasskeysPage /> },
           { element: <RequireAdmin />, children: [{ path: 'admin', element: <AdminPage /> }] },

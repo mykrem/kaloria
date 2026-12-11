@@ -1,0 +1,64 @@
+import { createReadStream } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { z } from 'zod';
+import { count, isNull } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { foods, logEntries, users } from '../db/schema.js';
+import { BACKUP_RE, createBackup, listBackups, pruneBackups } from '../lib/backup.js';
+import { notFound } from '../lib/errors.js';
+import { parse } from '../lib/validate.js';
+
+export async function adminSystemRoutes(app: FastifyInstance) {
+  const pre = { preHandler: app.requireAdmin };
+  const db = app.db;
+
+  app.get('/api/admin/system', pre, async () => {
+    const pageCount = db.$client.pragma('page_count', { simple: true }) as number;
+    const pageSize = db.$client.pragma('page_size', { simple: true }) as number;
+    const mem = process.memoryUsage();
+    const backups = await listBackups(app);
+    return {
+      version: app.appVersion,
+      node: process.version,
+      uptimeSec: Math.round(process.uptime()),
+      memory: { rss: mem.rss, heapUsed: mem.heapUsed },
+      dbBytes: pageCount * pageSize,
+      counts: {
+        users: db.select({ c: count() }).from(users).get()?.c ?? 0,
+        entries: db.select({ c: count() }).from(logEntries).where(isNull(logEntries.deletedAt)).get()?.c ?? 0,
+        foods: db.select({ c: count() }).from(foods).get()?.c ?? 0,
+      },
+      backup: {
+        hour: app.config.BACKUP_HOUR,
+        retentionDays: app.config.BACKUP_RETENTION_DAYS,
+        last: backups[0] ?? null,
+        count: backups.length,
+      },
+    };
+  });
+
+  app.get('/api/admin/backups', pre, async () => ({ backups: await listBackups(app) }));
+
+  app.post(
+    '/api/admin/backups',
+    { ...pre, config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    async () => {
+      const b = await createBackup(app, 'manual');
+      await pruneBackups(app);
+      return { backup: b, backups: await listBackups(app) };
+    },
+  );
+
+  app.get('/api/admin/backups/:name', pre, async (req, reply) => {
+    const { name } = parse(
+      z.object({ name: z.string().regex(BACKUP_RE, 'Érvénytelen fájlnév') }),
+      req.params,
+    );
+    if (!(await listBackups(app)).some((b) => b.name === name)) throw notFound('Nincs ilyen mentés.');
+    req.log.info({ name }, 'mentés letöltése');
+    return reply
+      .header('content-type', 'application/gzip')
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .send(createReadStream(join(resolve(app.config.BACKUP_DIR), name)));
+  });
+}

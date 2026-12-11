@@ -17,7 +17,9 @@
   --color-ink: #16201b;
   --color-muted: #5f6b65;
   --color-line: #e4e6e1;
-  --color-protein: #0e7490;
+  /* diagramszínek – validálva (dataviz validator: CVD, kontraszt, világosság) */
+  --color-protein: #0891b2;
+  --color-chart: #65a30d;
   --color-carbs: #b45309;
   --color-fat: #9d174d;
   --radius-card: 1.25rem;
@@ -30,9 +32,9 @@
     --color-ink: #eef2ee;
     --color-muted: #9aa69f;
     --color-line: #26302b;
-    --color-protein: #22d3ee;
-    --color-carbs: #fbbf24;
-    --color-fat: #f472b6;
+    --color-protein: #0e9fbc;
+    --color-carbs: #d07f0a;
+    --color-fat: #ec4899;
   }
 }
 
