@@ -1,0 +1,20 @@
+{
+  "foods": [
+    {
+      "fdcId": 171287,
+      "description": "Egg, whole, raw, fresh",
+      "dataType": "SR Legacy",
+      "foodNutrients": [
+        { "nutrientId": 1008, "value": 143 },
+        { "nutrientId": 1003, "value": 12.6 },
+        { "nutrientId": 1005, "value": 0.72 },
+        { "nutrientId": 2000, "value": 0.37 },
+        { "nutrientId": 1004, "value": 9.51 },
+        { "nutrientId": 1258, "value": 3.13 },
+        { "nutrientId": 1079, "value": 0 },
+        { "nutrientId": 1093, "value": 142 }
+      ]
+    },
+    { "fdcId": 1, "description": "Nincs energia adat", "foodNutrients": [] }
+  ]
+}

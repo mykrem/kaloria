@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { buildApp } from '../src/app.js';
+import { buildApp, type Overrides } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db/index.js';
 
@@ -13,9 +13,9 @@ export const testEnv = (over: Record<string, string> = {}) => ({
   ...over,
 });
 
-export async function makeApp(over: Record<string, string> = {}) {
+export async function makeApp(over: Record<string, string> = {}, overrides: Overrides = {}) {
   const config = loadConfig(testEnv(over));
-  const app = await buildApp({ config, db: openDb(':memory:'), logger: false });
+  const app = await buildApp({ config, db: openDb(':memory:'), logger: false, overrides });
   await app.ready();
   return app;
 }

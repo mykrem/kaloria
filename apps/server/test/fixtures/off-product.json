@@ -1,0 +1,24 @@
+{
+  "code": "5998817311110",
+  "status": 1,
+  "product": {
+    "code": "5998817311110",
+    "product_name": "Trappista sajt",
+    "product_name_hu": "Trappista sajt",
+    "brands": "Tesztmárka,Másik",
+    "nutriments": {
+      "energy-kcal_100g": 356,
+      "proteins_100g": 26,
+      "carbohydrates_100g": 0.5,
+      "sugars_100g": 0.5,
+      "fat_100g": 28,
+      "saturated-fat_100g": 18,
+      "sodium_100g": 0.6
+    },
+    "serving_quantity": "30",
+    "serving_size": "1 szelet (30 g)",
+    "allergens_tags": ["en:milk"],
+    "image_front_small_url": "https://images.openfoodfacts.org/x.jpg",
+    "lang": "hu"
+  }
+}

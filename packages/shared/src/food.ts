@@ -1,0 +1,80 @@
+import { z } from 'zod';
+import { NutrientsSchema, type Nutrients } from './nutrition.js';
+
+export const FOOD_SOURCES = ['own', 'label', 'off', 'usda', 'ai', 'recipe'] as const;
+export type FoodSource = (typeof FOOD_SOURCES)[number];
+
+export const SOURCE_LABELS: Record<FoodSource, { label: string; title: string }> = {
+  own: { label: 'Saját', title: 'Felhasználó által rögzített adat' },
+  label: { label: 'Címke', title: 'Csomagolás tápértékcímkéjéről beolvasva' },
+  off: { label: 'OFF', title: 'Open Food Facts közösségi adatbázis' },
+  usda: { label: 'USDA', title: 'USDA FoodData Central' },
+  ai: { label: 'AI-becslés', title: 'Mesterséges intelligencia becslése – ellenőrizd!' },
+  recipe: { label: 'Recept', title: 'Saját receptből számolva' },
+};
+
+export interface FoodDto extends Nutrients {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  source: FoodSource;
+  confidence: number;
+  basis: 'g' | 'ml';
+  servingSize: number | null;
+  servingLabel: string | null;
+  density: number | null;
+  ingredients: string | null;
+  allergens: string | null;
+  imageUrl: string | null;
+  units: { unit: string; label: string | null; grams: number }[];
+  /** a jelenlegi felhasználóé – szerkesztheti */
+  mine: boolean;
+  favorite?: boolean;
+}
+
+export const BarcodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{8}$|^\d{12,14}$/, 'Érvénytelen vonalkód (EAN-8, UPC-A vagy EAN-13)');
+
+/** GTIN ellenőrzőjegy (EAN-8/12/13/14) */
+export function validGtin(code: string): boolean {
+  if (!/^\d{8}$|^\d{12,14}$/.test(code)) return false;
+  const digits = code.split('').map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((acc, d, i) => acc + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+export const FoodInputSchema = NutrientsSchema.extend({
+  name: z.string().trim().min(1, 'Add meg a nevét').max(160),
+  brand: z.string().trim().max(120).nullish(),
+  barcode: BarcodeSchema.nullish().or(z.literal('').transform(() => null)),
+  basis: z.enum(['g', 'ml']).default('g'),
+  servingSize: z.number().positive().max(10_000).nullish(),
+  servingLabel: z.string().trim().max(60).nullish(),
+  density: z.number().positive().max(5).nullish(),
+  ingredients: z.string().trim().max(4000).nullish(),
+  allergens: z.string().trim().max(500).nullish(),
+  shared: z.boolean().default(true),
+  source: z.enum(['own', 'label', 'ai']).default('own'),
+  confidence: z.number().min(0).max(1).optional(),
+  units: z
+    .array(
+      z.object({
+        unit: z.string().trim().min(1).max(20),
+        label: z.string().max(40).nullish(),
+        grams: z.number().positive().max(10_000),
+      }),
+    )
+    .max(10)
+    .default([]),
+});
+export type FoodInput = z.infer<typeof FoodInputSchema>;
+
+export interface SearchResult {
+  items: FoodDto[];
+  /** mely források futottak le, és volt-e hiba */
+  sources: { source: FoodSource; count: number; error?: string }[];
+}

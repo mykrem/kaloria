@@ -15,6 +15,9 @@ import { SettingsStore } from './lib/settings.js';
 import { sessionPlugin } from './auth/session.js';
 import { authRoutes } from './auth/routes.js';
 import { passkeyRoutes } from './auth/passkeys.js';
+import { foodRoutes, foodsPlugin } from './routes/foods.js';
+import type { OpenFoodFacts } from './foods/off.js';
+import type { Usda } from './foods/usda.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -22,19 +25,33 @@ declare module 'fastify' {
     config: Config;
     appVersion: string;
     settings: SettingsStore;
+    overrides: Overrides;
     aiConfigured: () => boolean;
   }
 }
 
 export const CSRF_HEADER = 'x-kaloria-csrf';
 
+/** Tesztekhez cserélhető külső függőségek. */
+export interface Overrides {
+  off?: OpenFoodFacts;
+  usda?: Usda;
+  fetch?: typeof fetch;
+}
+
 export interface BuildOptions {
   config: Config;
   db?: Db;
   logger?: FastifyServerOptions['logger'];
+  overrides?: Overrides;
 }
 
-export async function buildApp({ config, db, logger }: BuildOptions): Promise<FastifyInstance> {
+export async function buildApp({
+  config,
+  db,
+  logger,
+  overrides = {},
+}: BuildOptions): Promise<FastifyInstance> {
   const app = Fastify({
     // A cloudflared a hoston fut, a kérés a 127.0.0.1-ről jön: megbízunk az X-Forwarded-* fejlécekben.
     trustProxy: true,
@@ -57,6 +74,7 @@ export async function buildApp({ config, db, logger }: BuildOptions): Promise<Fa
   app.decorate('db', db ?? openDb(resolve(config.DATA_DIR, 'kaloria.db')));
   app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
   app.decorate('settings', new SettingsStore(app.db));
+  app.decorate('overrides', overrides);
   app.decorate('aiConfigured', () => Boolean(config.XAI_API_KEY));
 
   app.addHook('onClose', async () => {
@@ -148,6 +166,8 @@ export async function buildApp({ config, db, logger }: BuildOptions): Promise<Fa
   await app.register(authRoutes);
   await app.register(passkeyRoutes);
   await app.register(adminRoutes);
+  await app.register(foodsPlugin);
+  await app.register(foodRoutes);
 
   // ------------------------------------------------------------ statikus frontend (SPA)
   const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;

@@ -46,6 +46,8 @@ const ConfigSchema = z
     BACKUP_HOUR: z.coerce.number().int().min(0).max(23).default(3),
     BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
     STATIC_DIR: z.string().optional(),
+    /** külső élelmiszer-adatbázisok (OFF) – teszteléshez kikapcsolható */
+    EXTERNAL_LOOKUPS: z.enum(['true', 'false']).default('true'),
     OFF_USER_AGENT: z.string().default('Kaloria/1.0 (self-hosted; https://github.com/mykrem/kaloria)'),
   })
   .superRefine((c, ctx) => {
