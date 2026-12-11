@@ -18,34 +18,34 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/api/admin/registration', pre, async () => ({ mode: app.settings.get('registrationMode') }));
   app.put('/api/admin/registration', pre, async (req) => {
     const { mode } = parse(z.object({ mode: RegistrationModeSchema }), req.body);
-    app.settings.set('registrationMode', mode);
+    await app.settings.set('registrationMode', mode);
     req.log.info({ mode }, 'regisztrációs mód módosítva');
     return { mode };
   });
 
   // ---------------------------------------------------------- meghívók
-  const listInvites = () =>
-    app.db
-      .select({
-        id: invites.id,
-        hint: invites.hint,
-        note: invites.note,
-        maxUses: invites.maxUses,
-        uses: invites.uses,
-        expiresAt: invites.expiresAt,
-        createdAt: invites.createdAt,
-      })
-      .from(invites)
-      .orderBy(desc(invites.createdAt))
-      .all()
-      .map((i) => ({
-        ...i,
-        expiresAt: i.expiresAt?.getTime() ?? null,
-        createdAt: i.createdAt.getTime(),
-        active: i.uses < i.maxUses && (!i.expiresAt || i.expiresAt.getTime() > Date.now()),
-      }));
+  const listInvites = async () =>
+    (
+      await app.db
+        .select({
+          id: invites.id,
+          hint: invites.hint,
+          note: invites.note,
+          maxUses: invites.maxUses,
+          uses: invites.uses,
+          expiresAt: invites.expiresAt,
+          createdAt: invites.createdAt,
+        })
+        .from(invites)
+        .orderBy(desc(invites.createdAt))
+    ).map((i) => ({
+      ...i,
+      expiresAt: i.expiresAt?.getTime() ?? null,
+      createdAt: i.createdAt.getTime(),
+      active: i.uses < i.maxUses && (!i.expiresAt || i.expiresAt.getTime() > Date.now()),
+    }));
 
-  app.get('/api/admin/invites', pre, async () => ({ invites: listInvites() }));
+  app.get('/api/admin/invites', pre, async () => ({ invites: await listInvites() }));
 
   app.post('/api/admin/invites', pre, async (req) => {
     const body = parse(
@@ -57,30 +57,27 @@ export async function adminRoutes(app: FastifyInstance) {
       req.body ?? {},
     );
     const code = humanCode(3, 4);
-    app.db
-      .insert(invites)
-      .values({
-        codeHash: codeHash(app, code),
-        hint: code.slice(0, 4),
-        note: body.note || null,
-        maxUses: body.maxUses,
-        expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
-        createdBy: req.user!.id,
-      })
-      .run();
+    await app.db.insert(invites).values({
+      codeHash: codeHash(app, code),
+      hint: code.slice(0, 4),
+      note: body.note || null,
+      maxUses: body.maxUses,
+      expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
+      createdBy: req.user!.id,
+    });
     // A nyers kódot csak most látja az admin; a szerver csak a hash-t tárolja.
-    return { code, invites: listInvites() };
+    return { code, invites: await listInvites() };
   });
 
   app.delete('/api/admin/invites/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    app.db.delete(invites).where(eq(invites.id, id)).run();
-    return { invites: listInvites() };
+    await app.db.delete(invites).where(eq(invites.id, id));
+    return { invites: await listInvites() };
   });
 
   // ---------------------------------------------------------- felhasználók
-  const listUsers = () => {
-    const rows = app.db
+  const listUsers = async () => {
+    const rows = await app.db
       .select({
         id: users.id,
         username: users.username,
@@ -91,27 +88,27 @@ export async function adminRoutes(app: FastifyInstance) {
         createdAt: users.createdAt,
       })
       .from(users)
-      .orderBy(users.createdAt)
-      .all();
+      .orderBy(users.createdAt);
     const pk = new Map(
-      app.db
-        .select({ userId: credentials.userId, n: count() })
-        .from(credentials)
-        .groupBy(credentials.userId)
-        .all()
-        .map((r) => [r.userId, r.n]),
+      (
+        await app.db
+          .select({ userId: credentials.userId, n: count() })
+          .from(credentials)
+          .groupBy(credentials.userId)
+      ).map((r) => [r.userId, r.n]),
     );
     return rows.map((r) => ({ ...r, createdAt: r.createdAt.getTime(), passkeys: pk.get(r.id) ?? 0 }));
   };
 
-  const adminCount = (excludeId: string) =>
-    app.db
-      .select({ n: count() })
-      .from(users)
-      .where(and(eq(users.role, 'admin'), eq(users.disabled, false), ne(users.id, excludeId)))
-      .get()?.n ?? 0;
+  const adminCount = async (excludeId: string) =>
+    (
+      await app.db
+        .select({ n: count() })
+        .from(users)
+        .where(and(eq(users.role, 'admin'), eq(users.disabled, false), ne(users.id, excludeId)))
+    )[0]?.n ?? 0;
 
-  app.get('/api/admin/users', pre, async () => ({ users: listUsers() }));
+  app.get('/api/admin/users', pre, async () => ({ users: await listUsers() }));
 
   app.patch('/api/admin/users/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
@@ -123,26 +120,27 @@ export async function adminRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    const target = app.db.select().from(users).where(eq(users.id, id)).get();
+    const target = (await app.db.select().from(users).where(eq(users.id, id)))[0];
     if (!target) throw notFound('Nincs ilyen felhasználó.');
     const losesAdmin = target.role === 'admin' && (body.role === 'user' || body.disabled === true);
-    if (losesAdmin && adminCount(id) === 0) throw conflict('Legalább egy aktív adminnak maradnia kell.');
-    app.db
+    if (losesAdmin && (await adminCount(id)) === 0)
+      throw conflict('Legalább egy aktív adminnak maradnia kell.');
+    await app.db
       .update(users)
       .set({ ...body, updatedAt: new Date() })
-      .where(eq(users.id, id))
-      .run();
-    if (body.disabled) app.db.delete(sessions).where(eq(sessions.userId, id)).run();
-    return { users: listUsers() };
+      .where(eq(users.id, id));
+    if (body.disabled) await app.db.delete(sessions).where(eq(sessions.userId, id));
+    return { users: await listUsers() };
   });
 
   app.delete('/api/admin/users/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    const target = app.db.select().from(users).where(eq(users.id, id)).get();
+    const target = (await app.db.select().from(users).where(eq(users.id, id)))[0];
     if (!target) throw notFound('Nincs ilyen felhasználó.');
-    if (target.role === 'admin' && adminCount(id) === 0) throw conflict('Az utolsó admin nem törölhető.');
+    if (target.role === 'admin' && (await adminCount(id)) === 0)
+      throw conflict('Az utolsó admin nem törölhető.');
     await deleteUserCompletely(app, id);
     req.log.warn({ userId: id }, 'felhasználó törölve (admin)');
-    return { users: listUsers() };
+    return { users: await listUsers() };
   });
 }

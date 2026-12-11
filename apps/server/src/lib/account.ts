@@ -10,12 +10,10 @@ import { foods, recipes, users } from '../db/schema.js';
  * A megosztott ételek névtelenül megmaradnak a közös adatbázisban.
  */
 export async function deleteUserCompletely(app: FastifyInstance, userId: string) {
-  app.db.transaction((tx) => {
-    tx.delete(recipes).where(eq(recipes.userId, userId)).run();
-    tx.delete(foods)
-      .where(and(eq(foods.ownerId, userId), eq(foods.shared, false)))
-      .run();
-    tx.delete(users).where(eq(users.id, userId)).run();
+  await app.db.transaction(async (tx) => {
+    await tx.delete(recipes).where(eq(recipes.userId, userId));
+    await tx.delete(foods).where(and(eq(foods.ownerId, userId), eq(foods.shared, false)));
+    await tx.delete(users).where(eq(users.id, userId));
   });
   await rm(resolve(app.config.DATA_DIR, 'images', userId), { recursive: true, force: true });
 }

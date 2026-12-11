@@ -33,15 +33,16 @@ export async function recipeRoutes(app: FastifyInstance) {
   const db = app.db;
 
   /** Tápérték-számítás az összetevőkből. Az ml-alapú összetevők tömegét a sűrűséggel számoljuk. */
-  function compute(input: RecipeInput, userId: string): RecipeComputed {
-    const items = input.items.map((it) => {
-      const food = app.foods.get(it.foodId, userId);
+  async function compute(input: RecipeInput, userId: string): Promise<RecipeComputed> {
+    const items = [];
+    for (const it of input.items) {
+      const food = await app.foods.get(it.foodId, userId);
       if (!food) throw badRequest('Ismeretlen összetevő.');
       const qty = toBaseQty(it.amount, it.unit, food);
       if (qty === null) throw badRequest(`„${food.name}”: a(z) „${it.unit}” egység nem használható.`);
       const grams = food.basis === 'ml' ? qty * (food.density ?? 1) : qty;
-      return { food, amount: it.amount, unit: it.unit, qty, grams, n: scaleNutrients(food, qty) };
-    });
+      items.push({ food, amount: it.amount, unit: it.unit, qty, grams, n: scaleNutrients(food, qty) });
+    }
     const total = sumNutrients(items.map((i) => i.n));
     const rawWeight = Math.round(items.reduce((s, i) => s + i.grams, 0) * 10) / 10;
     const totalWeight = input.cookedWeight ?? rawWeight;
@@ -56,15 +57,16 @@ export async function recipeRoutes(app: FastifyInstance) {
     };
   }
 
-  function save(input: RecipeInput, userId: string, id?: string) {
-    const c = compute(input, userId);
-    return db.transaction((tx) => {
+  async function save(input: RecipeInput, userId: string, id?: string) {
+    const c = await compute(input, userId);
+    return await db.transaction(async (tx) => {
       let recipe = id
-        ? tx
-            .select()
-            .from(recipes)
-            .where(and(eq(recipes.id, id), eq(recipes.userId, userId)))
-            .get()
+        ? (
+            await tx
+              .select()
+              .from(recipes)
+              .where(and(eq(recipes.id, id), eq(recipes.userId, userId)))
+          )[0]
         : undefined;
       if (id && !recipe) throw notFound('Nincs ilyen recept.');
       const foodValues = {
@@ -81,13 +83,14 @@ export async function recipeRoutes(app: FastifyInstance) {
         updatedAt: new Date(),
       };
       let foodId = recipe?.foodId ?? null;
-      if (foodId) tx.update(foods).set(foodValues).where(eq(foods.id, foodId)).run();
+      if (foodId) await tx.update(foods).set(foodValues).where(eq(foods.id, foodId));
       else
-        foodId = tx
-          .insert(foods)
-          .values({ ownerId: userId, ...foodValues })
-          .returning({ id: foods.id })
-          .get().id;
+        foodId = (
+          await tx
+            .insert(foods)
+            .values({ ownerId: userId, ...foodValues })
+            .returning({ id: foods.id })
+        )[0]!.id;
 
       const rv = {
         name: input.name,
@@ -97,43 +100,42 @@ export async function recipeRoutes(app: FastifyInstance) {
         foodId,
         updatedAt: new Date(),
       };
-      if (recipe) tx.update(recipes).set(rv).where(eq(recipes.id, recipe.id)).run();
+      if (recipe) await tx.update(recipes).set(rv).where(eq(recipes.id, recipe.id));
       else
-        recipe = tx
-          .insert(recipes)
-          .values({ userId, ...rv })
-          .returning()
-          .get();
-      tx.delete(recipeItems).where(eq(recipeItems.recipeId, recipe!.id)).run();
-      tx.insert(recipeItems)
-        .values(
-          c.items.map((i, sort) => ({
-            recipeId: recipe!.id,
-            foodId: i.food.id,
-            amount: i.amount,
-            unit: i.unit,
-            grams: i.qty,
-            sort,
-          })),
-        )
-        .run();
+        recipe = (
+          await tx
+            .insert(recipes)
+            .values({ userId, ...rv })
+            .returning()
+        )[0];
+      await tx.delete(recipeItems).where(eq(recipeItems.recipeId, recipe!.id));
+      await tx.insert(recipeItems).values(
+        c.items.map((i, sort) => ({
+          recipeId: recipe!.id,
+          foodId: i.food.id,
+          amount: i.amount,
+          unit: i.unit,
+          grams: i.qty,
+          sort,
+        })),
+      );
       return recipe!.id;
     });
   }
 
-  function detail(id: string, userId: string) {
-    const r = db
-      .select()
-      .from(recipes)
-      .where(and(eq(recipes.id, id), eq(recipes.userId, userId)))
-      .get();
+  async function detail(id: string, userId: string) {
+    const r = (
+      await db
+        .select()
+        .from(recipes)
+        .where(and(eq(recipes.id, id), eq(recipes.userId, userId)))
+    )[0];
     if (!r) throw notFound('Nincs ilyen recept.');
-    const items = db
+    const items = await db
       .select()
       .from(recipeItems)
       .where(eq(recipeItems.recipeId, id))
-      .orderBy(asc(recipeItems.sort))
-      .all();
+      .orderBy(asc(recipeItems.sort));
     const input: RecipeInput = {
       name: r.name,
       servings: r.servings,
@@ -143,7 +145,7 @@ export async function recipeRoutes(app: FastifyInstance) {
     };
     let computed: RecipeComputed | null;
     try {
-      computed = compute(input, userId);
+      computed = await compute(input, userId);
     } catch {
       computed = null; // egy összetevő azóta elérhetetlenné vált
     }
@@ -168,18 +170,17 @@ export async function recipeRoutes(app: FastifyInstance) {
 
   app.get('/api/recipes', pre, async (req) => {
     const uid = req.user!.id;
-    const rows = db
+    const rows = await db
       .select()
       .from(recipes)
       .where(eq(recipes.userId, uid))
-      .orderBy(desc(recipes.updatedAt))
-      .all();
+      .orderBy(desc(recipes.updatedAt));
     const foodIds = rows.map((r) => r.foodId).filter((x): x is string => Boolean(x));
     const fmap = new Map(
       foodIds.length
-        ? app.foods
-            .toDto(db.select().from(foods).where(inArray(foods.id, foodIds)).all(), uid)
-            .map((f) => [f.id, f])
+        ? (await app.foods.toDto(await db.select().from(foods).where(inArray(foods.id, foodIds)), uid)).map(
+            (f) => [f.id, f],
+          )
         : [],
     );
     return {
@@ -197,7 +198,7 @@ export async function recipeRoutes(app: FastifyInstance) {
 
   /** Előnézet mentés nélkül (az űrlap élő számításához). */
   app.post('/api/recipes/preview', pre, async (req) => {
-    const c = compute(parse(RecipeInputSchema, req.body), req.user!.id);
+    const c = await compute(parse(RecipeInputSchema, req.body), req.user!.id);
     return {
       total: c.total,
       perServing: c.perServing,
@@ -208,29 +209,30 @@ export async function recipeRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/recipes', pre, async (req) => {
-    const id = save(parse(RecipeInputSchema, req.body), req.user!.id);
+    const id = await save(parse(RecipeInputSchema, req.body), req.user!.id);
     return detail(id, req.user!.id);
   });
 
   app.put('/api/recipes/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    save(parse(RecipeInputSchema, req.body), req.user!.id, id);
+    await save(parse(RecipeInputSchema, req.body), req.user!.id, id);
     return detail(id, req.user!.id);
   });
 
   app.delete('/api/recipes/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
     const uid = req.user!.id;
-    const r = db
-      .select()
-      .from(recipes)
-      .where(and(eq(recipes.id, id), eq(recipes.userId, uid)))
-      .get();
+    const r = (
+      await db
+        .select()
+        .from(recipes)
+        .where(and(eq(recipes.id, id), eq(recipes.userId, uid)))
+    )[0];
     if (!r) throw notFound('Nincs ilyen recept.');
-    db.transaction((tx) => {
-      tx.delete(recipes).where(eq(recipes.id, id)).run();
+    await db.transaction(async (tx) => {
+      await tx.delete(recipes).where(eq(recipes.id, id));
       // a naplóbejegyzések pillanatképe megmarad (food_id → NULL)
-      if (r.foodId) tx.delete(foods).where(eq(foods.id, r.foodId)).run();
+      if (r.foodId) await tx.delete(foods).where(eq(foods.id, r.foodId));
     });
     return { ok: true };
   });

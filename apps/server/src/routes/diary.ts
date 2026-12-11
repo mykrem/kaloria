@@ -51,31 +51,29 @@ export function entryDto(r: EntryRow): LogEntryDto {
 }
 
 /** A felhasználó étkezései; első használatkor létrehozza az alapértelmezetteket. */
-export function ensureMeals(db: Db, userId: string): MealType[] {
-  let rows = db
+export async function ensureMeals(db: Db, userId: string): Promise<MealType[]> {
+  let rows = await db
     .select()
     .from(mealTypes)
     .where(eq(mealTypes.userId, userId))
-    .orderBy(asc(mealTypes.sort))
-    .all();
+    .orderBy(asc(mealTypes.sort));
   if (rows.length === 0) {
-    db.insert(mealTypes)
-      .values(DEFAULT_MEALS.map((name, i) => ({ userId, name, sort: i })))
-      .run();
-    rows = db.select().from(mealTypes).where(eq(mealTypes.userId, userId)).orderBy(asc(mealTypes.sort)).all();
+    await db.insert(mealTypes).values(DEFAULT_MEALS.map((name, i) => ({ userId, name, sort: i })));
+    rows = await db.select().from(mealTypes).where(eq(mealTypes.userId, userId)).orderBy(asc(mealTypes.sort));
   }
   return rows.map((r) => ({ id: r.id, name: r.name, sort: r.sort, archived: r.archived }));
 }
 
 /** Az adott napon érvényes cél (a legutóbbi, ami nem későbbi). */
-export function goalFor(db: Db, userId: string, date: string): Goal | null {
-  const g = db
-    .select()
-    .from(goals)
-    .where(and(eq(goals.userId, userId), lte(goals.effectiveFrom, date)))
-    .orderBy(desc(goals.effectiveFrom))
-    .limit(1)
-    .get();
+export async function goalFor(db: Db, userId: string, date: string): Promise<Goal | null> {
+  const g = (
+    await db
+      .select()
+      .from(goals)
+      .where(and(eq(goals.userId, userId), lte(goals.effectiveFrom, date)))
+      .orderBy(desc(goals.effectiveFrom))
+      .limit(1)
+  )[0];
   return g
     ? {
         kcal: g.kcal,
@@ -90,27 +88,27 @@ export function goalFor(db: Db, userId: string, date: string): Goal | null {
     : null;
 }
 
-export function dayDto(db: Db, userId: string, date: string): DayDto {
-  const entries = db
-    .select()
-    .from(logEntries)
-    .where(and(eq(logEntries.userId, userId), eq(logEntries.date, date), isNull(logEntries.deletedAt)))
-    .orderBy(asc(logEntries.createdAt))
-    .all()
-    .map(entryDto);
-  const water = db
-    .select()
-    .from(waterLogs)
-    .where(and(eq(waterLogs.userId, userId), eq(waterLogs.date, date), isNull(waterLogs.deletedAt)))
-    .orderBy(asc(waterLogs.createdAt))
-    .all()
-    .map((w) => ({ id: w.id, date: w.date, ml: w.ml, createdAt: w.createdAt.getTime() }));
+export async function dayDto(db: Db, userId: string, date: string): Promise<DayDto> {
+  const entries = (
+    await db
+      .select()
+      .from(logEntries)
+      .where(and(eq(logEntries.userId, userId), eq(logEntries.date, date), isNull(logEntries.deletedAt)))
+      .orderBy(asc(logEntries.createdAt))
+  ).map(entryDto);
+  const water = (
+    await db
+      .select()
+      .from(waterLogs)
+      .where(and(eq(waterLogs.userId, userId), eq(waterLogs.date, date), isNull(waterLogs.deletedAt)))
+      .orderBy(asc(waterLogs.createdAt))
+  ).map((w) => ({ id: w.id, date: w.date, ml: w.ml, createdAt: w.createdAt.getTime() }));
   return {
     date,
-    meals: ensureMeals(db, userId),
+    meals: await ensureMeals(db, userId),
     entries,
     totals: sumNutrients(entries),
-    goal: goalFor(db, userId, date),
+    goal: await goalFor(db, userId, date),
     water,
     waterTotal: water.reduce((s, w) => s + w.ml, 0),
   };
@@ -121,16 +119,14 @@ export async function diaryRoutes(app: FastifyInstance) {
   const db = app.db;
 
   // ------------------------------------------------------------ étkezések
-  app.get('/api/meals', pre, async (req) => ({ meals: ensureMeals(db, req.user!.id) }));
+  app.get('/api/meals', pre, async (req) => ({ meals: await ensureMeals(db, req.user!.id) }));
 
   app.post('/api/meals', pre, async (req) => {
     const { name } = parse(z.object({ name: z.string().trim().min(1).max(40) }), req.body);
     const uid = req.user!.id;
-    const max = ensureMeals(db, uid).reduce((m, x) => Math.max(m, x.sort), -1);
-    db.insert(mealTypes)
-      .values({ userId: uid, name, sort: max + 1 })
-      .run();
-    return { meals: ensureMeals(db, uid) };
+    const max = (await ensureMeals(db, uid)).reduce((m, x) => Math.max(m, x.sort), -1);
+    await db.insert(mealTypes).values({ userId: uid, name, sort: max + 1 });
+    return { meals: await ensureMeals(db, uid) };
   });
 
   app.patch('/api/meals/:id', pre, async (req) => {
@@ -143,29 +139,28 @@ export async function diaryRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    const r = db
-      .update(mealTypes)
-      .set(body)
-      .where(and(eq(mealTypes.id, id), eq(mealTypes.userId, req.user!.id)))
-      .returning({ id: mealTypes.id })
-      .get();
+    const r = (
+      await db
+        .update(mealTypes)
+        .set(body)
+        .where(and(eq(mealTypes.id, id), eq(mealTypes.userId, req.user!.id)))
+        .returning({ id: mealTypes.id })
+    )[0];
     if (!r) throw notFound('Nincs ilyen étkezés.');
-    return { meals: ensureMeals(db, req.user!.id) };
+    return { meals: await ensureMeals(db, req.user!.id) };
   });
 
   app.put('/api/meals/order', pre, async (req) => {
     const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(30) }), req.body);
     const uid = req.user!.id;
-    db.transaction((tx) => {
-      ids.forEach((id, i) =>
-        tx
+    await db.transaction(async (tx) => {
+      for (const [i, id] of ids.entries())
+        await tx
           .update(mealTypes)
           .set({ sort: i })
-          .where(and(eq(mealTypes.id, id), eq(mealTypes.userId, uid)))
-          .run(),
-      );
+          .where(and(eq(mealTypes.id, id), eq(mealTypes.userId, uid)));
     });
-    return { meals: ensureMeals(db, uid) };
+    return { meals: await ensureMeals(db, uid) };
   });
 
   // ------------------------------------------------------------ napi napló
@@ -181,24 +176,25 @@ export async function diaryRoutes(app: FastifyInstance) {
   app.post('/api/log', pre, async (req) => {
     const input = parse(LogEntryInputSchema, req.body);
     const uid = req.user!.id;
-    const existing = db.select().from(logEntries).where(eq(logEntries.id, input.id)).get();
+    const existing = (await db.select().from(logEntries).where(eq(logEntries.id, input.id)))[0];
     if (existing && existing.userId !== uid) throw conflict('Ütköző azonosító.');
     if (existing && input.clientUpdatedAt && existing.updatedAt.getTime() > input.clientUpdatedAt) {
       // a szerveren frissebb változat van – azt adjuk vissza
       return { entry: entryDto(existing), stale: true };
     }
     if (input.mealTypeId) {
-      const m = db
-        .select({ id: mealTypes.id })
-        .from(mealTypes)
-        .where(and(eq(mealTypes.id, input.mealTypeId), eq(mealTypes.userId, uid)))
-        .get();
+      const m = (
+        await db
+          .select({ id: mealTypes.id })
+          .from(mealTypes)
+          .where(and(eq(mealTypes.id, input.mealTypeId), eq(mealTypes.userId, uid)))
+      )[0];
       if (!m) throw badRequest('Ismeretlen étkezés.');
     }
 
     let values: Omit<typeof logEntries.$inferInsert, 'id' | 'userId'>;
     if (input.foodId) {
-      const food = app.foods.get(input.foodId, uid);
+      const food = await app.foods.get(input.foodId, uid);
       if (!food) throw badRequest('Ismeretlen élelmiszer.');
       const qty = toBaseQty(input.amount, input.unit, food);
       if (qty === null) throw badRequest(`A(z) „${input.unit}” egység ennél az ételnél nem használható.`);
@@ -231,22 +227,23 @@ export async function diaryRoutes(app: FastifyInstance) {
       };
     }
     const now = new Date(input.clientUpdatedAt ?? Date.now());
-    const row = db
-      .insert(logEntries)
-      .values({ id: input.id, userId: uid, ...values, updatedAt: now })
-      .onConflictDoUpdate({ target: logEntries.id, set: { ...values, updatedAt: now, deletedAt: null } })
-      .returning()
-      .get();
+    const row = (
+      await db
+        .insert(logEntries)
+        .values({ id: input.id, userId: uid, ...values, updatedAt: now })
+        .onConflictDoUpdate({ target: logEntries.id, set: { ...values, updatedAt: now, deletedAt: null } })
+        .returning()
+    )[0]!;
     return { entry: entryDto(row) };
   });
 
   app.delete('/api/log/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
     // idempotens: már törölt / nem létező bejegyzésre is 200 (offline szinkron)
-    db.update(logEntries)
+    await db
+      .update(logEntries)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(logEntries.id, id), eq(logEntries.userId, req.user!.id)))
-      .run();
+      .where(and(eq(logEntries.id, id), eq(logEntries.userId, req.user!.id)));
     return { ok: true };
   });
 
@@ -262,7 +259,7 @@ export async function diaryRoutes(app: FastifyInstance) {
       req.body,
     );
     const uid = req.user!.id;
-    const src = db
+    const src = await db
       .select()
       .from(logEntries)
       .where(
@@ -272,55 +269,51 @@ export async function diaryRoutes(app: FastifyInstance) {
           isNull(logEntries.deletedAt),
           body.mealTypeId ? eq(logEntries.mealTypeId, body.mealTypeId) : undefined,
         ),
-      )
-      .all();
-    if (src.length === 0) return { copied: 0, day: dayDto(db, uid, body.to) };
-    db.insert(logEntries)
-      .values(
-        src.map(({ id: _id, createdAt: _c, updatedAt: _u, deletedAt: _d, ...r }) => ({
-          ...r,
-          id: crypto.randomUUID(),
-          date: body.to,
-          mealTypeId: body.toMealTypeId ?? r.mealTypeId,
-        })),
-      )
-      .run();
-    return { copied: src.length, day: dayDto(db, uid, body.to) };
+      );
+    if (src.length === 0) return { copied: 0, day: await dayDto(db, uid, body.to) };
+    await db.insert(logEntries).values(
+      src.map(({ id: _id, createdAt: _c, updatedAt: _u, deletedAt: _d, ...r }) => ({
+        ...r,
+        id: crypto.randomUUID(),
+        date: body.to,
+        mealTypeId: body.toMealTypeId ?? r.mealTypeId,
+      })),
+    );
+    return { copied: src.length, day: await dayDto(db, uid, body.to) };
   });
 
   /** Legutóbb (vagy ?sort=top: leggyakrabban) használt ételek gyors hozzáadáshoz, az utolsó mennyiséggel. */
   app.get('/api/log/recent', pre, async (req) => {
     const uid = req.user!.id;
     const { sort } = parse(z.object({ sort: z.enum(['recent', 'top']).default('recent') }), req.query ?? {});
-    const rows = db
+    const rows = await db
       .select({
         foodId: logEntries.foodId,
         last: sql<number>`max(${logEntries.createdAt})`.as('last'),
-        uses: sql<number>`count(*)`.as('uses'),
+        uses: sql<number>`count(*)`.mapWith(Number).as('uses'),
       })
       .from(logEntries)
       .where(and(eq(logEntries.userId, uid), sql`${logEntries.foodId} is not null`))
       .groupBy(logEntries.foodId)
       .orderBy(...(sort === 'top' ? [desc(sql`uses`), desc(sql`last`)] : [desc(sql`last`)]))
-      .limit(25)
-      .all();
+      .limit(25);
     const ids = rows.map((r) => r.foodId!);
     if (ids.length === 0) return { items: [] };
-    const foodRows = db.select().from(foods).where(inArray(foods.id, ids)).all();
-    const dtos = new Map(app.foods.toDto(foodRows, uid).map((f) => [f.id, f]));
+    const foodRows = await db.select().from(foods).where(inArray(foods.id, ids));
+    const dtos = new Map((await app.foods.toDto(foodRows, uid)).map((f) => [f.id, f]));
     const lastAmounts = new Map(
-      db
-        .select({
-          foodId: logEntries.foodId,
-          amount: logEntries.amount,
-          unit: logEntries.unit,
-          createdAt: logEntries.createdAt,
-        })
-        .from(logEntries)
-        .where(and(eq(logEntries.userId, uid), inArray(logEntries.foodId, ids)))
-        .orderBy(asc(logEntries.createdAt))
-        .all()
-        .map((r) => [r.foodId!, { amount: r.amount, unit: r.unit }]),
+      (
+        await db
+          .select({
+            foodId: logEntries.foodId,
+            amount: logEntries.amount,
+            unit: logEntries.unit,
+            createdAt: logEntries.createdAt,
+          })
+          .from(logEntries)
+          .where(and(eq(logEntries.userId, uid), inArray(logEntries.foodId, ids)))
+          .orderBy(asc(logEntries.createdAt))
+      ).map((r) => [r.foodId!, { amount: r.amount, unit: r.unit }]),
     );
     return {
       items: rows
@@ -331,14 +324,13 @@ export async function diaryRoutes(app: FastifyInstance) {
 
   app.get('/api/favorites', pre, async (req) => {
     const uid = req.user!.id;
-    const favs = db
+    const favs = await db
       .select()
       .from(favorites)
       .where(eq(favorites.userId, uid))
-      .orderBy(desc(favorites.createdAt))
-      .all();
+      .orderBy(desc(favorites.createdAt));
     if (favs.length === 0) return { items: [] };
-    const rows = db
+    const rows = await db
       .select()
       .from(foods)
       .where(
@@ -346,9 +338,8 @@ export async function diaryRoutes(app: FastifyInstance) {
           foods.id,
           favs.map((f) => f.foodId),
         ),
-      )
-      .all();
-    const dtos = new Map(app.foods.toDto(rows, uid).map((f) => [f.id, f]));
+      );
+    const dtos = new Map((await app.foods.toDto(rows, uid)).map((f) => [f.id, f]));
     return {
       items: favs
         .filter((f) => dtos.has(f.foodId))
@@ -363,21 +354,23 @@ export async function diaryRoutes(app: FastifyInstance) {
   app.post('/api/water', pre, async (req) => {
     const w = parse(WaterInputSchema, req.body);
     const uid = req.user!.id;
-    const ex = db.select({ userId: waterLogs.userId }).from(waterLogs).where(eq(waterLogs.id, w.id)).get();
+    const ex = (
+      await db.select({ userId: waterLogs.userId }).from(waterLogs).where(eq(waterLogs.id, w.id))
+    )[0];
     if (ex && ex.userId !== uid) throw conflict('Ütköző azonosító.');
-    db.insert(waterLogs)
+    await db
+      .insert(waterLogs)
       .values({ id: w.id, userId: uid, date: w.date, ml: w.ml })
-      .onConflictDoUpdate({ target: waterLogs.id, set: { ml: w.ml, date: w.date, deletedAt: null } })
-      .run();
+      .onConflictDoUpdate({ target: waterLogs.id, set: { ml: w.ml, date: w.date, deletedAt: null } });
     return dayDto(db, uid, w.date);
   });
 
   app.delete('/api/water/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    db.update(waterLogs)
+    await db
+      .update(waterLogs)
       .set({ deletedAt: new Date() })
-      .where(and(eq(waterLogs.id, id), eq(waterLogs.userId, req.user!.id)))
-      .run();
+      .where(and(eq(waterLogs.id, id), eq(waterLogs.userId, req.user!.id)));
     return { ok: true };
   });
 
@@ -386,17 +379,17 @@ export async function diaryRoutes(app: FastifyInstance) {
     const { from, to } = parse(z.object({ from: DateQ, to: DateQ }), req.query);
     if (to < from) throw badRequest('A kezdő dátum nem lehet későbbi a záró dátumnál.');
     const uid = req.user!.id;
-    const rows = db
+    const rows = await db
       .select({
         date: logEntries.date,
-        kcal: sql<number>`round(sum(${logEntries.kcal}), 1)`,
-        protein: sql<number>`round(sum(${logEntries.protein}), 1)`,
-        carbs: sql<number>`round(sum(${logEntries.carbs}), 1)`,
-        fat: sql<number>`round(sum(${logEntries.fat}), 1)`,
-        fiber: sql<number>`round(sum(coalesce(${logEntries.fiber}, 0)), 1)`,
-        sugar: sql<number>`round(sum(coalesce(${logEntries.sugar}, 0)), 1)`,
-        salt: sql<number>`round(sum(coalesce(${logEntries.salt}, 0)), 2)`,
-        entries: sql<number>`count(*)`,
+        kcal: sql<number>`round((sum(${logEntries.kcal}))::numeric, 1)`.mapWith(Number),
+        protein: sql<number>`round((sum(${logEntries.protein}))::numeric, 1)`.mapWith(Number),
+        carbs: sql<number>`round((sum(${logEntries.carbs}))::numeric, 1)`.mapWith(Number),
+        fat: sql<number>`round((sum(${logEntries.fat}))::numeric, 1)`.mapWith(Number),
+        fiber: sql<number>`round((sum(coalesce(${logEntries.fiber}, 0)))::numeric, 1)`.mapWith(Number),
+        sugar: sql<number>`round((sum(coalesce(${logEntries.sugar}, 0)))::numeric, 1)`.mapWith(Number),
+        salt: sql<number>`round((sum(coalesce(${logEntries.salt}, 0)))::numeric, 2)`.mapWith(Number),
+        entries: sql<number>`count(*)`.mapWith(Number),
       })
       .from(logEntries)
       .where(
@@ -408,8 +401,7 @@ export async function diaryRoutes(app: FastifyInstance) {
         ),
       )
       .groupBy(logEntries.date)
-      .orderBy(asc(logEntries.date))
-      .all();
+      .orderBy(asc(logEntries.date));
     return { days: rows };
   });
 }

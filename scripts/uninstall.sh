@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kalória – eltávolítás. Az adatokat alapból MEGTARTJA (data/ és backups/).
+# Kalória – eltávolítás. Az adatokat alapból MEGTARTJA (pgdata/, data/ és backups/).
 #   sudo /opt/kaloria/scripts/uninstall.sh [--purge]
 set -euo pipefail
 # shellcheck source=scripts/lib.sh

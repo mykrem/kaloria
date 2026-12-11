@@ -23,7 +23,7 @@ done
 require_install
 title "Kalória mentés"
 name="$(compose exec -T app node dist/server.js backup | tail -n1 | tr -d '\r')"
-grep -Eq '^kaloria-.*\.db\.gz$' <<<"$name" || die "A mentés nem sikerült."
+grep -Eq '^kaloria-.*\.(json|db)\.gz$' <<<"$name" || die "A mentés nem sikerült."
 ok "Elkészült: $KALORIA_DIR/backups/$name"
 if [ -n "$COPY_TO" ]; then
   $SUDO mkdir -p "$COPY_TO"

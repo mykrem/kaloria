@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { makeApp } from './helpers.js';
 import { Client, ORIGIN, register } from './client.js';
 import { VirtualAuthenticator } from './virtual-authenticator.js';
-import { createBackup, pruneBackups } from '../src/lib/backup.js';
+import { createBackup, pruneBackups, restoreBackup } from '../src/lib/backup.js';
 
 let app: FastifyInstance;
 let c: Client;
@@ -177,11 +177,24 @@ describe('statisztika', () => {
 });
 
 describe('mentések', () => {
-  it('online backup gzip-pel, visszaállítható SQLite; megőrzés; admin letöltés', async () => {
+  it('JSON-mentés gzip-pel, visszaállítás; megőrzés; admin letöltés', async () => {
     await seed();
     const b = await createBackup(app);
-    const raw = gunzipSync((await import('node:fs')).readFileSync(join(dir, 'backups', b.name)));
-    expect(raw.subarray(0, 15).toString()).toBe('SQLite format 3');
+    expect(b.name).toMatch(/\.json\.gz$/);
+    const raw = JSON.parse(gunzipSync(readFileSync(join(dir, 'backups', b.name))).toString());
+    expect(raw).toMatchObject({ format: 'kaloria-backup', version: 2 });
+    expect(raw.tables.log_entries).toHaveLength(2);
+
+    // visszaállítás: a mentés utáni változás eltűnik, a munkamenet is visszaáll
+    const meals = (await c.get('/api/meals')).json().meals;
+    const day = (await c.get('/api/log?date=2026-12-10')).json();
+    await c.send('DELETE', `/api/log/${day.entries[0].id}`);
+    await c.send('POST', '/api/water', { id: uuid(), date: '2026-12-11', ml: 250 });
+    expect(await restoreBackup(app, join(dir, 'backups', b.name))).toBeGreaterThan(5);
+    const after = (await c.get('/api/log?date=2026-12-10')).json();
+    expect(after.entries).toHaveLength(1);
+    expect((await c.get('/api/meals')).json().meals.length).toBe(meals.length);
+    expect((await c.get('/api/log?date=2026-12-11')).json().waterTotal).toBe(0);
 
     // régi mentés törlődik, a friss megmarad
     const old = join(dir, 'backups', 'kaloria-2020-01-01-0300.db.gz');
@@ -199,5 +212,51 @@ describe('mentések', () => {
     const sys = (await c.get('/api/admin/system')).json();
     expect(sys.counts.entries).toBe(2);
     expect(sys.backup.retentionDays).toBe(14);
+  });
+});
+
+describe('átállás 1.x SQLite-ról', () => {
+  it('az első induláskor átveszi a régi adatbázist, a fájl megmarad', async () => {
+    const Database = (await import('better-sqlite3')).default;
+    const d2 = mkdtempSync(join(tmpdir(), 'kaloria-legacy-'));
+    const file = join(d2, 'kaloria.db');
+    const sq = new Database(file);
+    sq.exec(readFileSync(join(import.meta.dirname, 'fixtures', 'legacy-sqlite-1x.sql'), 'utf8'));
+    const t = Date.parse('2026-12-01T10:00:00Z');
+    sq.prepare(
+      `insert into users (id, username, username_norm, role, webauthn_user_id, store_images, disabled, created_at, updated_at)
+       values ('11111111-1111-4111-8111-111111111111', 'regi', 'regi', 'admin', 'wa', 0, 0, ?, ?)`,
+    ).run(t, t);
+    sq.prepare(
+      `insert into meal_types (id, user_id, name, sort, archived) values ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'Ebéd', 2, 0)`,
+    ).run();
+    sq.prepare(
+      `insert into foods (id, owner_id, name, name_norm, source, confidence, basis, kcal, protein, carbs, fat, hu, shared, created_at, updated_at)
+       values ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', 'Lecsó', 'lecso', 'own', 1, 'g', 80.5, 2, 6, 5, 1, 1, ?, ?)`,
+    ).run(t, t);
+    sq.prepare(
+      `insert into log_entries (id, user_id, date, meal_type_id, food_id, name, source, amount, unit, grams, kcal, protein, carbs, fat, created_at, updated_at)
+       values ('44444444-4444-4444-8444-444444444444', '11111111-1111-4111-8111-111111111111', '2026-12-01', '22222222-2222-4222-8222-222222222222',
+               '33333333-3333-4333-8333-333333333333', 'Lecsó', 'own', 300, 'g', 300, 241.5, 6, 18, 15, ?, ?)`,
+    ).run(t, t);
+    sq.prepare(
+      `insert into app_settings (key, value, updated_at) values ('registrationMode', '"open"', ?)`,
+    ).run(t);
+    sq.close();
+
+    const a2 = await makeApp({ DATA_DIR: d2, EXTERNAL_LOOKUPS: 'false' });
+    try {
+      const { foods: foodsT, logEntries: le, users: us } = await import('../src/db/schema.js');
+      const u = (await a2.db.select().from(us))[0]!;
+      expect(u).toMatchObject({ username: 'regi', role: 'admin', disabled: false });
+      expect(u.createdAt.getTime()).toBe(t);
+      const f = (await a2.db.select().from(foodsT))[0]!;
+      expect(f).toMatchObject({ name: 'Lecsó', kcal: 80.5, hu: true, shared: true });
+      expect((await a2.db.select().from(le))[0]).toMatchObject({ kcal: 241.5, foodId: f.id });
+      expect(a2.settings.get('registrationMode')).toBe('open');
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      await a2.close();
+    }
   });
 });

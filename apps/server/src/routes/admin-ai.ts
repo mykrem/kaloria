@@ -55,18 +55,18 @@ export async function adminAiRoutes(app: FastifyInstance) {
       req.body,
     );
     if (b.key !== undefined) {
-      if (b.key === null) s.delete('aiKeyEnc');
-      else s.set('aiKeyEnc', encryptSecret(app.config.MASTER_KEY, b.key));
+      if (b.key === null) await s.delete('aiKeyEnc');
+      else await s.set('aiKeyEnc', encryptSecret(app.config.MASTER_KEY, b.key));
       req.log.info({ cleared: b.key === null }, 'Groq-kulcs módosítva');
     }
-    if (b.visionModel !== undefined) s.set('aiVisionModel', b.visionModel || null);
-    if (b.textModel !== undefined) s.set('aiTextModel', b.textModel || null);
-    if (b.aiDailyLimit !== undefined) s.set('aiDailyLimit', b.aiDailyLimit);
-    if (b.aiPriceInput !== undefined) s.set('aiPriceInput', b.aiPriceInput);
-    if (b.aiPriceOutput !== undefined) s.set('aiPriceOutput', b.aiPriceOutput);
-    if (b.aiPriceVisionInput !== undefined) s.set('aiPriceVisionInput', b.aiPriceVisionInput);
-    if (b.aiPriceVisionOutput !== undefined) s.set('aiPriceVisionOutput', b.aiPriceVisionOutput);
-    if (b.allowUserKeys !== undefined) s.set('allowUserKeys', b.allowUserKeys);
+    if (b.visionModel !== undefined) await s.set('aiVisionModel', b.visionModel || null);
+    if (b.textModel !== undefined) await s.set('aiTextModel', b.textModel || null);
+    if (b.aiDailyLimit !== undefined) await s.set('aiDailyLimit', b.aiDailyLimit);
+    if (b.aiPriceInput !== undefined) await s.set('aiPriceInput', b.aiPriceInput);
+    if (b.aiPriceOutput !== undefined) await s.set('aiPriceOutput', b.aiPriceOutput);
+    if (b.aiPriceVisionInput !== undefined) await s.set('aiPriceVisionInput', b.aiPriceVisionInput);
+    if (b.aiPriceVisionOutput !== undefined) await s.set('aiPriceVisionOutput', b.aiPriceVisionOutput);
+    if (b.allowUserKeys !== undefined) await s.set('allowUserKeys', b.allowUserKeys);
     return view();
   });
 
@@ -79,10 +79,9 @@ export async function adminAiRoutes(app: FastifyInstance) {
       const k = key ?? app.ai.globalKey()?.key;
       if (!k) throw badRequest('Nincs beállított API-kulcs.');
       const r = await app.ai.test(k);
-      app.db
+      await app.db
         .insert(aiCalls)
-        .values({ userId: req.user!.id, kind: 'test', model: '-', ok: r.ok, error: r.ok ? null : r.message })
-        .run();
+        .values({ userId: req.user!.id, kind: 'test', model: '-', ok: r.ok, error: r.ok ? null : r.message });
       return r;
     },
   );
@@ -104,23 +103,22 @@ export async function adminAiRoutes(app: FastifyInstance) {
       .map(Number);
     const from = new Date(y!, m! - 1, 1);
     const to = new Date(y!, m!, 1);
-    const rows = app.db
+    const rows = await app.db
       .select({
         userId: aiCalls.userId,
         username: users.username,
-        calls: sql<number>`count(*)`,
-        failed: sql<number>`sum(case when ${aiCalls.ok} then 0 else 1 end)`,
-        inputTokens: sql<number>`sum(${aiCalls.inputTokens})`,
-        outputTokens: sql<number>`sum(${aiCalls.outputTokens})`,
-        costUsd: sql<number>`round(sum(${aiCalls.costUsd}), 4)`,
-        ownKeyCalls: sql<number>`sum(case when ${aiCalls.ownKey} then 1 else 0 end)`,
+        calls: sql<number>`count(*)`.mapWith(Number),
+        failed: sql<number>`sum(case when ${aiCalls.ok} then 0 else 1 end)`.mapWith(Number),
+        inputTokens: sql<number>`sum(${aiCalls.inputTokens})`.mapWith(Number),
+        outputTokens: sql<number>`sum(${aiCalls.outputTokens})`.mapWith(Number),
+        costUsd: sql<number>`round((sum(${aiCalls.costUsd}))::numeric, 4)`.mapWith(Number),
+        ownKeyCalls: sql<number>`sum(case when ${aiCalls.ownKey} then 1 else 0 end)`.mapWith(Number),
       })
       .from(aiCalls)
       .leftJoin(users, sql`${users.id} = ${aiCalls.userId}`)
       .where(and(gte(aiCalls.createdAt, from), lt(aiCalls.createdAt, to)))
-      .groupBy(aiCalls.userId)
-      .orderBy(sql`sum(${aiCalls.costUsd}) desc`)
-      .all();
+      .groupBy(aiCalls.userId, users.username)
+      .orderBy(sql`sum(${aiCalls.costUsd}) desc`);
     const total = rows.reduce(
       (t, r) => ({
         calls: t.calls + r.calls,

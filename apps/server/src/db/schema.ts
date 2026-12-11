@@ -1,34 +1,37 @@
-import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core';
+import {
+  pgTable,
+  text,
+  integer,
+  doublePrecision,
+  boolean,
+  timestamp,
+  index,
+  uniqueIndex,
+  primaryKey,
+} from 'drizzle-orm/pg-core';
 
 const id = () =>
   text('id')
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
-const createdAt = () =>
-  integer('created_at', { mode: 'timestamp_ms' })
-    .notNull()
-    .default(sql`(unixepoch('subsec') * 1000)`);
-const updatedAt = () =>
-  integer('updated_at', { mode: 'timestamp_ms' })
-    .notNull()
-    .default(sql`(unixepoch('subsec') * 1000)`);
+const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
+const updatedAt = () => timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
 
 /** 100 g-ra / 100 ml-re vetített tápértékek. */
 const nutrients = () => ({
-  kcal: real('kcal').notNull().default(0),
-  protein: real('protein').notNull().default(0),
-  carbs: real('carbs').notNull().default(0),
-  sugar: real('sugar'),
-  fat: real('fat').notNull().default(0),
-  satFat: real('sat_fat'),
-  fiber: real('fiber'),
-  salt: real('salt'),
+  kcal: doublePrecision('kcal').notNull().default(0),
+  protein: doublePrecision('protein').notNull().default(0),
+  carbs: doublePrecision('carbs').notNull().default(0),
+  sugar: doublePrecision('sugar'),
+  fat: doublePrecision('fat').notNull().default(0),
+  satFat: doublePrecision('sat_fat'),
+  fiber: doublePrecision('fiber'),
+  salt: doublePrecision('salt'),
 });
 
 // ---------------------------------------------------------------- Auth
 
-export const users = sqliteTable(
+export const users = pgTable(
   'users',
   {
     id: id(),
@@ -46,8 +49,8 @@ export const users = sqliteTable(
     aiKeyEnc: text('xai_key_enc'),
     /** napi AI-hívás limit (null = globális alapérték) */
     aiDailyLimit: integer('ai_daily_limit'),
-    storeImages: integer('store_images', { mode: 'boolean' }).notNull().default(false),
-    disabled: integer('disabled', { mode: 'boolean' }).notNull().default(false),
+    storeImages: boolean('store_images').notNull().default(false),
+    disabled: boolean('disabled').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -57,7 +60,7 @@ export const users = sqliteTable(
   ],
 );
 
-export const credentials = sqliteTable(
+export const credentials = pgTable(
   'credentials',
   {
     /** credential ID, base64url */
@@ -69,16 +72,16 @@ export const credentials = sqliteTable(
     counter: integer('counter').notNull().default(0),
     transports: text('transports'),
     deviceType: text('device_type'),
-    backedUp: integer('backed_up', { mode: 'boolean' }).notNull().default(false),
+    backedUp: boolean('backed_up').notNull().default(false),
     name: text('name').notNull(),
     aaguid: text('aaguid'),
     createdAt: createdAt(),
-    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [index('credentials_user_idx').on(t.userId)],
 );
 
-export const recoveryCodes = sqliteTable(
+export const recoveryCodes = pgTable(
   'recovery_codes',
   {
     id: id(),
@@ -86,13 +89,13 @@ export const recoveryCodes = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     codeHash: text('code_hash').notNull(),
-    usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+    usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
   },
   (t) => [index('recovery_user_idx').on(t.userId), uniqueIndex('recovery_hash_uq').on(t.codeHash)],
 );
 
-export const invites = sqliteTable('invites', {
+export const invites = pgTable('invites', {
   id: id(),
   codeHash: text('code_hash').notNull().unique(),
   /** az első néhány karakter, hogy az admin felismerje */
@@ -101,11 +104,11 @@ export const invites = sqliteTable('invites', {
   createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
   maxUses: integer('max_uses').notNull().default(1),
   uses: integer('uses').notNull().default(0),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }),
   createdAt: createdAt(),
 });
 
-export const sessions = sqliteTable(
+export const sessions = pgTable(
   'sessions',
   {
     /** a süti tokenjének SHA-256 hash-e */
@@ -113,18 +116,18 @@ export const sessions = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
     /** helyreállító kóddal belépett: csak passkey-regisztrációra jogosít */
-    recovery: integer('recovery', { mode: 'boolean' }).notNull().default(false),
+    recovery: boolean('recovery').notNull().default(false),
     ip: text('ip'),
     userAgent: text('user_agent'),
     createdAt: createdAt(),
-    lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [index('sessions_user_idx').on(t.userId), index('sessions_exp_idx').on(t.expiresAt)],
 );
 
-export const challenges = sqliteTable(
+export const challenges = pgTable(
   'challenges',
   {
     id: id(),
@@ -133,12 +136,12 @@ export const challenges = sqliteTable(
     userId: text('user_id'),
     /** regisztrációnál a még nem létező felhasználó adatai (JSON) */
     payload: text('payload'),
-    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [index('challenges_exp_idx').on(t.expiresAt)],
 );
 
-export const appSettings = sqliteTable('app_settings', {
+export const appSettings = pgTable('app_settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
   updatedAt: updatedAt(),
@@ -149,7 +152,7 @@ export const appSettings = sqliteTable('app_settings', {
 export const FOOD_SOURCES = ['own', 'label', 'off', 'usda', 'ai', 'recipe'] as const;
 export type FoodSource = (typeof FOOD_SOURCES)[number];
 
-export const foods = sqliteTable(
+export const foods = pgTable(
   'foods',
   {
     id: id(),
@@ -161,27 +164,27 @@ export const foods = sqliteTable(
     barcode: text('barcode'),
     source: text('source', { enum: FOOD_SOURCES }).notNull(),
     /** 0..1 – a forrás és az adat teljessége alapján */
-    confidence: real('confidence').notNull().default(0.5),
+    confidence: doublePrecision('confidence').notNull().default(0.5),
     /** g vagy ml – a tápértékek erre a 100 egységre vonatkoznak */
     basis: text('basis', { enum: ['g', 'ml'] })
       .notNull()
       .default('g'),
     ...nutrients(),
-    servingSize: real('serving_size'),
+    servingSize: doublePrecision('serving_size'),
     servingLabel: text('serving_label'),
     /** g/ml – ml→g átváltáshoz */
-    density: real('density'),
+    density: doublePrecision('density'),
     ingredients: text('ingredients'),
     allergens: text('allergens'),
     externalId: text('external_id'),
     lang: text('lang'),
     /** magyar termék/étel: a felhasználók saját tételei mindig, az OFF-termékek ha Magyarországon kaphatók
      *  (countries_tags, magyar név, 599-es vonalkód), az USDA-tételek soha */
-    hu: integer('hu', { mode: 'boolean' }).notNull().default(true),
+    hu: boolean('hu').notNull().default(true),
     /** közösségi: a szerver többi felhasználója is látja */
-    shared: integer('shared', { mode: 'boolean' }).notNull().default(true),
+    shared: boolean('shared').notNull().default(true),
     imageUrl: text('image_url'),
-    fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -195,7 +198,7 @@ export const foods = sqliteTable(
 );
 
 /** Egyedi mértékegységek egy élelmiszerhez (pl. 1 db = 55 g, 1 szelet = 30 g). */
-export const foodUnits = sqliteTable(
+export const foodUnits = pgTable(
   'food_units',
   {
     id: id(),
@@ -204,14 +207,14 @@ export const foodUnits = sqliteTable(
       .references(() => foods.id, { onDelete: 'cascade' }),
     unit: text('unit').notNull(),
     label: text('label'),
-    grams: real('grams').notNull(),
+    grams: doublePrecision('grams').notNull(),
   },
   (t) => [uniqueIndex('food_units_uq').on(t.foodId, t.unit)],
 );
 
 // ---------------------------------------------------------------- Receptek
 
-export const recipes = sqliteTable(
+export const recipes = pgTable(
   'recipes',
   {
     id: id(),
@@ -219,9 +222,9 @@ export const recipes = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    servings: real('servings').notNull().default(1),
+    servings: doublePrecision('servings').notNull().default(1),
     /** főzés utáni tömeg (g); null = az összetevők összege */
-    cookedWeight: real('cooked_weight'),
+    cookedWeight: doublePrecision('cooked_weight'),
     notes: text('notes'),
     /** a hozzá tartozó, automatikusan frissített foods sor (source=recipe) */
     foodId: text('food_id').references(() => foods.id, { onDelete: 'set null' }),
@@ -231,7 +234,7 @@ export const recipes = sqliteTable(
   (t) => [index('recipes_user_idx').on(t.userId)],
 );
 
-export const recipeItems = sqliteTable(
+export const recipeItems = pgTable(
   'recipe_items',
   {
     id: id(),
@@ -241,9 +244,9 @@ export const recipeItems = sqliteTable(
     foodId: text('food_id')
       .notNull()
       .references(() => foods.id, { onDelete: 'restrict' }),
-    amount: real('amount').notNull(),
+    amount: doublePrecision('amount').notNull(),
     unit: text('unit').notNull(),
-    grams: real('grams').notNull(),
+    grams: doublePrecision('grams').notNull(),
     sort: integer('sort').notNull().default(0),
   },
   (t) => [index('recipe_items_recipe_idx').on(t.recipeId)],
@@ -251,7 +254,7 @@ export const recipeItems = sqliteTable(
 
 // ---------------------------------------------------------------- Napló
 
-export const mealTypes = sqliteTable(
+export const mealTypes = pgTable(
   'meal_types',
   {
     id: id(),
@@ -260,12 +263,12 @@ export const mealTypes = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     sort: integer('sort').notNull().default(0),
-    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    archived: boolean('archived').notNull().default(false),
   },
   (t) => [index('meal_types_user_idx').on(t.userId)],
 );
 
-export const logEntries = sqliteTable(
+export const logEntries = pgTable(
   'log_entries',
   {
     /** kliens generálja (UUID) – az offline szinkron idempotens */
@@ -281,19 +284,19 @@ export const logEntries = sqliteTable(
     name: text('name').notNull(),
     brand: text('brand'),
     source: text('source', { enum: FOOD_SOURCES }).notNull(),
-    amount: real('amount').notNull(),
+    amount: doublePrecision('amount').notNull(),
     unit: text('unit').notNull(),
-    grams: real('grams').notNull(),
+    grams: doublePrecision('grams').notNull(),
     ...nutrients(),
     note: text('note'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
-    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [index('log_user_date_idx').on(t.userId, t.date), index('log_user_food_idx').on(t.userId, t.foodId)],
 );
 
-export const favorites = sqliteTable(
+export const favorites = pgTable(
   'favorites',
   {
     userId: text('user_id')
@@ -302,7 +305,7 @@ export const favorites = sqliteTable(
     foodId: text('food_id')
       .notNull()
       .references(() => foods.id, { onDelete: 'cascade' }),
-    defaultAmount: real('default_amount'),
+    defaultAmount: doublePrecision('default_amount'),
     defaultUnit: text('default_unit'),
     createdAt: createdAt(),
   },
@@ -311,21 +314,21 @@ export const favorites = sqliteTable(
 
 // ---------------------------------------------------------------- Célok, mérések
 
-export const profiles = sqliteTable('profiles', {
+export const profiles = pgTable('profiles', {
   userId: text('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
   sex: text('sex', { enum: ['male', 'female'] }),
   birthYear: integer('birth_year'),
-  heightCm: real('height_cm'),
+  heightCm: doublePrecision('height_cm'),
   activity: text('activity', { enum: ['sedentary', 'light', 'moderate', 'active', 'very_active'] }),
   goal: text('goal', { enum: ['lose', 'maintain', 'gain'] }),
   /** kg/hét */
-  goalRate: real('goal_rate'),
+  goalRate: doublePrecision('goal_rate'),
   updatedAt: updatedAt(),
 });
 
-export const goals = sqliteTable(
+export const goals = pgTable(
   'goals',
   {
     id: id(),
@@ -334,21 +337,21 @@ export const goals = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     /** YYYY-MM-DD – ettől a naptól érvényes */
     effectiveFrom: text('effective_from').notNull(),
-    kcal: real('kcal').notNull(),
-    protein: real('protein').notNull(),
-    carbs: real('carbs').notNull(),
-    fat: real('fat').notNull(),
-    fiber: real('fiber'),
-    sugar: real('sugar'),
-    salt: real('salt'),
-    waterMl: real('water_ml'),
-    manual: integer('manual', { mode: 'boolean' }).notNull().default(false),
+    kcal: doublePrecision('kcal').notNull(),
+    protein: doublePrecision('protein').notNull(),
+    carbs: doublePrecision('carbs').notNull(),
+    fat: doublePrecision('fat').notNull(),
+    fiber: doublePrecision('fiber'),
+    sugar: doublePrecision('sugar'),
+    salt: doublePrecision('salt'),
+    waterMl: doublePrecision('water_ml'),
+    manual: boolean('manual').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('goals_user_from_uq').on(t.userId, t.effectiveFrom)],
 );
 
-export const bodyMetrics = sqliteTable(
+export const bodyMetrics = pgTable(
   'body_metrics',
   {
     id: text('id').primaryKey(),
@@ -356,22 +359,22 @@ export const bodyMetrics = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(),
-    weightKg: real('weight_kg'),
-    waistCm: real('waist_cm'),
-    hipCm: real('hip_cm'),
-    chestCm: real('chest_cm'),
-    armCm: real('arm_cm'),
-    thighCm: real('thigh_cm'),
-    bodyFatPct: real('body_fat_pct'),
+    weightKg: doublePrecision('weight_kg'),
+    waistCm: doublePrecision('waist_cm'),
+    hipCm: doublePrecision('hip_cm'),
+    chestCm: doublePrecision('chest_cm'),
+    armCm: doublePrecision('arm_cm'),
+    thighCm: doublePrecision('thigh_cm'),
+    bodyFatPct: doublePrecision('body_fat_pct'),
     note: text('note'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
-    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [index('body_user_date_idx').on(t.userId, t.date)],
 );
 
-export const waterLogs = sqliteTable(
+export const waterLogs = pgTable(
   'water_logs',
   {
     id: text('id').primaryKey(),
@@ -379,16 +382,16 @@ export const waterLogs = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(),
-    ml: real('ml').notNull(),
+    ml: doublePrecision('ml').notNull(),
     createdAt: createdAt(),
-    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [index('water_user_date_idx').on(t.userId, t.date)],
 );
 
 // ---------------------------------------------------------------- AI
 
-export const aiCalls = sqliteTable(
+export const aiCalls = pgTable(
   'ai_calls',
   {
     id: id(),
@@ -398,12 +401,12 @@ export const aiCalls = sqliteTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cachedTokens: integer('cached_tokens').notNull().default(0),
-    costUsd: real('cost_usd').notNull().default(0),
-    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    costUsd: doublePrecision('cost_usd').notNull().default(0),
+    ok: boolean('ok').notNull(),
     error: text('error'),
     latencyMs: integer('latency_ms'),
     /** a felhasználó saját kulcsával ment-e */
-    ownKey: integer('own_key', { mode: 'boolean' }).notNull().default(false),
+    ownKey: boolean('own_key').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -412,7 +415,7 @@ export const aiCalls = sqliteTable(
   ],
 );
 
-export const aiSummaries = sqliteTable(
+export const aiSummaries = pgTable(
   'ai_summaries',
   {
     id: id(),
@@ -428,7 +431,7 @@ export const aiSummaries = sqliteTable(
 );
 
 /** Csak akkor kerül ide kép, ha a felhasználó bekapcsolja a tárolást. */
-export const images = sqliteTable(
+export const images = pgTable(
   'images',
   {
     id: id(),

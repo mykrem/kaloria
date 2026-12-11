@@ -24,33 +24,37 @@ export const AuthenticationJsonSchema = CredentialJsonSchema.transform(
 
 type Purpose = 'register' | 'login' | 'add-passkey';
 
-export function storeChallenge(
+export async function storeChallenge(
   app: FastifyInstance,
   purpose: Purpose,
   challenge: string,
   opts: { userId?: string | null; payload?: unknown } = {},
-): string {
-  const row = app.db
-    .insert(challenges)
-    .values({
-      challenge,
-      purpose,
-      userId: opts.userId ?? null,
-      payload: opts.payload === undefined ? null : JSON.stringify(opts.payload),
-      expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
-    })
-    .returning({ id: challenges.id })
-    .get();
+): Promise<string> {
+  const row = (
+    await app.db
+      .insert(challenges)
+      .values({
+        challenge,
+        purpose,
+        userId: opts.userId ?? null,
+        payload: opts.payload === undefined ? null : JSON.stringify(opts.payload),
+        expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
+      })
+      .returning({ id: challenges.id })
+  )[0]!;
   return row.id;
 }
 
 /** Egyszer használatos: lekérés után azonnal törlődik. */
-export function takeChallenge(app: FastifyInstance, id: string, purpose: Purpose) {
-  const row = app.db
-    .delete(challenges)
-    .where(and(eq(challenges.id, id), eq(challenges.purpose, purpose), gt(challenges.expiresAt, new Date())))
-    .returning()
-    .get();
+export async function takeChallenge(app: FastifyInstance, id: string, purpose: Purpose) {
+  const row = (
+    await app.db
+      .delete(challenges)
+      .where(
+        and(eq(challenges.id, id), eq(challenges.purpose, purpose), gt(challenges.expiresAt, new Date())),
+      )
+      .returning()
+  )[0];
   if (!row) throw badRequest('A kérés lejárt vagy érvénytelen. Próbáld újra.');
   return row;
 }

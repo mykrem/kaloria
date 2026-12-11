@@ -29,8 +29,11 @@ export async function adminFoodRoutes(app: FastifyInstance) {
       conds.push(or(like(foods.nameNorm, n), like(foods.barcode, `${q.replace(/\D/g, '')}%`))!);
     }
     const where = conds.length ? and(...conds) : undefined;
-    const uses = sql<number>`(select count(*) from ${logEntries} where ${logEntries.foodId} = ${foods.id})`;
-    const rows = app.db
+    const uses =
+      sql<number>`(select count(*) from ${logEntries} where ${logEntries.foodId} = ${foods.id})`.mapWith(
+        Number,
+      );
+    const rows = await app.db
       .select({
         id: foods.id,
         name: foods.name,
@@ -52,9 +55,8 @@ export async function adminFoodRoutes(app: FastifyInstance) {
       .where(where)
       .orderBy(asc(foods.nameNorm), desc(foods.updatedAt))
       .limit(size + 1)
-      .offset(page * size)
-      .all();
-    const total = app.db.select({ n: count() }).from(foods).where(where).get()!.n;
+      .offset(page * size);
+    const total = (await app.db.select({ n: count() }).from(foods).where(where))[0]!.n;
     return { items: rows.slice(0, size), total, page, hasMore: rows.length > size };
   });
 
@@ -64,7 +66,7 @@ export async function adminFoodRoutes(app: FastifyInstance) {
       req.body,
     );
     try {
-      const r = app.foods.merge(targetId, sourceIds);
+      const r = await app.foods.merge(targetId, sourceIds);
       req.log.warn({ targetId, ...r }, 'élelmiszerek összevonva');
       return r;
     } catch (e) {

@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { foods, logEntries, users } from '../db/schema.js';
 import { BACKUP_RE, createBackup, listBackups, pruneBackups } from '../lib/backup.js';
@@ -13,8 +13,10 @@ export async function adminSystemRoutes(app: FastifyInstance) {
   const db = app.db;
 
   app.get('/api/admin/system', pre, async () => {
-    const pageCount = db.$client.pragma('page_count', { simple: true }) as number;
-    const pageSize = db.$client.pragma('page_size', { simple: true }) as number;
+    const res = (await db.execute(sql`select pg_database_size(current_database()) as bytes`)) as unknown as {
+      rows: { bytes: string | number }[];
+    };
+    const dbBytes = Number(res.rows[0]?.bytes ?? 0);
     const mem = process.memoryUsage();
     const backups = await listBackups(app);
     return {
@@ -22,17 +24,20 @@ export async function adminSystemRoutes(app: FastifyInstance) {
       node: process.version,
       uptimeSec: Math.round(process.uptime()),
       memory: { rss: mem.rss, heapUsed: mem.heapUsed },
-      dbBytes: pageCount * pageSize,
+      dbBytes,
+      dbKind: app.dbKind,
       counts: {
-        users: db.select({ c: count() }).from(users).get()?.c ?? 0,
-        entries: db.select({ c: count() }).from(logEntries).where(isNull(logEntries.deletedAt)).get()?.c ?? 0,
-        foods: db.select({ c: count() }).from(foods).get()?.c ?? 0,
+        users: (await db.select({ c: count() }).from(users))[0]?.c ?? 0,
+        entries:
+          (await db.select({ c: count() }).from(logEntries).where(isNull(logEntries.deletedAt)))[0]?.c ?? 0,
+        foods: (await db.select({ c: count() }).from(foods))[0]?.c ?? 0,
         offHuFoods:
-          db
-            .select({ c: count() })
-            .from(foods)
-            .where(and(eq(foods.source, 'off'), eq(foods.hu, true)))
-            .get()?.c ?? 0,
+          (
+            await db
+              .select({ c: count() })
+              .from(foods)
+              .where(and(eq(foods.source, 'off'), eq(foods.hu, true)))
+          )[0]?.c ?? 0,
       },
       backup: {
         hour: app.config.BACKUP_HOUR,

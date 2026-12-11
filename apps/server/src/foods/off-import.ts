@@ -104,7 +104,7 @@ export class OffImporter {
     } finally {
       s.running = false;
       s.finishedAt = new Date().toISOString();
-      this.app.settings.set('offImportLast', { ...s });
+      await this.app.settings.set('offImportLast', { ...s });
       log.info({ imported: s.imported, skipped: s.skipped, pages: s.pages }, 'OFF import vége');
     }
   }

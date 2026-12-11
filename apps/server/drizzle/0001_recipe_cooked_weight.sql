@@ -1,1 +1,0 @@
-ALTER TABLE `recipes` ADD `cooked_weight` real;

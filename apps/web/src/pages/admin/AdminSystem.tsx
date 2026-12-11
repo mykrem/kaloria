@@ -16,6 +16,7 @@ interface SystemInfo {
   uptimeSec: number;
   memory: { rss: number; heapUsed: number };
   dbBytes: number;
+  dbKind?: 'postgres' | 'pglite';
   counts: { users: number; entries: number; foods: number };
   backup: { hour: number; retentionDays: number; last: Backup | null; count: number };
 }
@@ -54,7 +55,7 @@ export function AdminSystemSection() {
           ['Verzió', s.version],
           ['Futásidő', uptime(s.uptimeSec)],
           ['Memória (RSS)', mb(s.memory.rss)],
-          ['Adatbázis', mb(s.dbBytes)],
+          [s.dbKind === 'pglite' ? 'Adatbázis (beágyazott)' : 'Adatbázis (PostgreSQL)', mb(s.dbBytes)],
           ['Felhasználók', num(s.counts.users)],
           ['Bejegyzések', num(s.counts.entries)],
         ].map(([k, v]) => (

@@ -1,33 +1,12 @@
 {
   "version": "7",
-  "dialect": "sqlite",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "6",
-      "when": 1797008353590,
-      "tag": "0000_abandoned_sentinel",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1797010243242,
-      "tag": "0001_recipe_cooked_weight",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1797014573884,
-      "tag": "0002_groq_switch",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1797015494143,
-      "tag": "0003_foods_hu",
+      "version": "7",
+      "when": 1797029594263,
+      "tag": "0000_init_postgres",
       "breakpoints": true
     }
   ]

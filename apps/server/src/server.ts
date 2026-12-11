@@ -1,6 +1,14 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
-import { BACKUP_TAGS, createBackup, pruneBackups, scheduleBackups, type BackupTag } from './lib/backup.js';
+import { resolve } from 'node:path';
+import {
+  BACKUP_TAGS,
+  createBackup,
+  pruneBackups,
+  restoreBackup,
+  scheduleBackups,
+  type BackupTag,
+} from './lib/backup.js';
 
 async function main() {
   let config;
@@ -22,6 +30,24 @@ async function main() {
     const b = await createBackup(app, arg && BACKUP_TAGS.includes(arg) ? arg : 'manual');
     await pruneBackups(app);
     console.log(b.name);
+    await app.close();
+    return;
+  }
+
+  // `node dist/server.js restore <fájl>` – visszaállítás (restore.sh / update.sh visszaállás)
+  if (process.argv[2] === 'restore') {
+    const file = process.argv[3];
+    if (!file) {
+      console.error('Használat: node dist/server.js restore <mentés.json.gz|mentés.db.gz>');
+      process.exit(64);
+    }
+    try {
+      const rows = await restoreBackup(app, resolve(app.config.BACKUP_DIR, file));
+      console.log(`visszaállítva: ${rows} sor`);
+    } catch (e) {
+      console.error(`A visszaállítás sikertelen: ${(e as Error).message}`);
+      process.exitCode = 1;
+    }
     await app.close();
     return;
   }

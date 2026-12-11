@@ -18,8 +18,13 @@ declare module 'fastify' {
   }
   interface FastifyInstance {
     sessionCookieName: string;
-    createSession: (req: FastifyRequest, reply: FastifyReply, userId: string, recovery?: boolean) => void;
-    destroySession: (req: FastifyRequest, reply: FastifyReply) => void;
+    createSession: (
+      req: FastifyRequest,
+      reply: FastifyReply,
+      userId: string,
+      recovery?: boolean,
+    ) => Promise<void>;
+    destroySession: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
     requireUser: (req: FastifyRequest) => Promise<void>;
     /** helyreállító sessionnel is elérhető (passkey hozzáadása) */
     requireUserOrRecovery: (req: FastifyRequest) => Promise<void>;
@@ -44,33 +49,26 @@ export const sessionPlugin = fp(async (app) => {
 
   app.decorate(
     'createSession',
-    (req: FastifyRequest, reply: FastifyReply, userId: string, recovery = false) => {
+    async (req: FastifyRequest, reply: FastifyReply, userId: string, recovery = false) => {
       const token = randomToken(32);
       const now = Date.now();
       const expiresAt = new Date(now + (recovery ? 15 * 60 * 1000 : SESSION_TTL_MS));
-      app.db
-        .insert(sessions)
-        .values({
-          id: sha256(token),
-          userId,
-          expiresAt,
-          recovery,
-          ip: clientIp(req),
-          userAgent: req.headers['user-agent']?.slice(0, 300) ?? null,
-          lastSeenAt: new Date(now),
-        })
-        .run();
+      await app.db.insert(sessions).values({
+        id: sha256(token),
+        userId,
+        expiresAt,
+        recovery,
+        ip: clientIp(req),
+        userAgent: req.headers['user-agent']?.slice(0, 300) ?? null,
+        lastSeenAt: new Date(now),
+      });
       reply.setCookie(name, token, cookieOpts(expiresAt));
     },
   );
 
-  app.decorate('destroySession', (req: FastifyRequest, reply: FastifyReply) => {
+  app.decorate('destroySession', async (req: FastifyRequest, reply: FastifyReply) => {
     const token = req.cookies[name];
-    if (token)
-      app.db
-        .delete(sessions)
-        .where(eq(sessions.id, sha256(token)))
-        .run();
+    if (token) await app.db.delete(sessions).where(eq(sessions.id, sha256(token)));
     reply.clearCookie(name, { path: '/' });
   });
 
@@ -80,12 +78,13 @@ export const sessionPlugin = fp(async (app) => {
     if (!token) return;
     const id = sha256(token);
     const now = Date.now();
-    const row = app.db
-      .select()
-      .from(sessions)
-      .innerJoin(users, eq(users.id, sessions.userId))
-      .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date(now))))
-      .get();
+    const row = (
+      await app.db
+        .select()
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date(now))))
+    )[0];
     if (!row || row.users.disabled) {
       reply.clearCookie(name, { path: '/' });
       return;
@@ -94,11 +93,10 @@ export const sessionPlugin = fp(async (app) => {
     const last = row.sessions.lastSeenAt?.getTime() ?? 0;
     if (!row.sessions.recovery && now - last > TOUCH_AFTER_MS) {
       const expiresAt = new Date(now + SESSION_TTL_MS);
-      app.db
+      await app.db
         .update(sessions)
         .set({ expiresAt, lastSeenAt: new Date(now), ip: clientIp(req) })
-        .where(eq(sessions.id, id))
-        .run();
+        .where(eq(sessions.id, id));
       reply.setCookie(name, token, cookieOpts(expiresAt));
     }
   });
@@ -116,13 +114,16 @@ export const sessionPlugin = fp(async (app) => {
   });
 
   // Lejárt sessionök és challenge-ek takarítása
-  const cleanup = () => {
+  const cleanup = async () => {
     const now = new Date();
-    app.db.delete(sessions).where(lt(sessions.expiresAt, now)).run();
-    app.db.delete(challenges).where(lt(challenges.expiresAt, now)).run();
+    await app.db.delete(sessions).where(lt(sessions.expiresAt, now));
+    await app.db.delete(challenges).where(lt(challenges.expiresAt, now));
   };
-  cleanup();
-  const timer = setInterval(cleanup, 10 * 60 * 1000);
+  await cleanup();
+  const timer = setInterval(
+    () => void cleanup().catch((e) => app.log.warn({ err: e }, 'takarítás sikertelen')),
+    10 * 60 * 1000,
+  );
   timer.unref();
   app.addHook('onClose', async () => clearInterval(timer));
 });

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Health } from '@kaloria/shared';
 
@@ -5,7 +6,8 @@ export async function healthRoutes(app: FastifyInstance) {
   app.get('/api/health', { config: { rateLimit: false } }, async (_req, reply) => {
     let db: boolean;
     try {
-      db = app.db.$client.prepare('select 1 as ok').get() !== undefined;
+      await app.db.execute(sql`select 1`);
+      db = true;
     } catch {
       db = false;
     }

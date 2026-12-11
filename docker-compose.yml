@@ -3,14 +3,65 @@
 name: kaloria
 
 services:
+  # PostgreSQL: hálózat nélkül, csak Unix-socketen (a pgsocket köteten) érhető el, így nincs jelszó és
+  # nincs nyitott port – a hozzáférést a socket fájlrendszer-jogosultsága adja (csak az app konténer látja).
+  db:
+    image: postgres:17-alpine
+    container_name: kaloria-db
+    restart: unless-stopped
+    network_mode: none
+    environment:
+      POSTGRES_USER: kaloria
+      POSTGRES_DB: kaloria
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command:
+      - postgres
+      - -c
+      - listen_addresses=
+      # Raspberry Pi 4: mérsékelt memória
+      - -c
+      - shared_buffers=48MB
+      - -c
+      - max_connections=20
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - wal_compression=on
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+      - pgsocket:/var/run/postgresql
+    shm_size: 64m
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'kaloria', '-d', 'kaloria']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
   app:
     image: ghcr.io/mykrem/kaloria:${IMAGE_TAG:-latest}
     container_name: kaloria
     restart: unless-stopped
     init: true
     env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
       PORT: '8090'
+      DATABASE_URL: postgresql://kaloria@/kaloria?host=/var/run/postgresql
       DATA_DIR: /data
       BACKUP_DIR: /backups
       UPDATE_DIR: /control
@@ -21,6 +72,7 @@ services:
       - ./backups:/backups
       # frissítési kérés/állapot a hoston futó frissítő ügynökkel (lásd scripts/update.sh)
       - ./control:/control
+      - pgsocket:/var/run/postgresql
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -34,3 +86,6 @@ services:
       options:
         max-size: '10m'
         max-file: '3'
+
+volumes:
+  pgsocket:

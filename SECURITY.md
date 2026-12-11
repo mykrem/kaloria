@@ -21,6 +21,12 @@ Kérjük, írd le:
 Igyekszünk 7 napon belül válaszolni, és a javítás kiadása után nyilvánosan
 is megköszönjük a bejelentést (ha szeretnéd).
 
+## Adatbázis
+
+A PostgreSQL konténer hálózat nélkül fut (`network_mode: none`, `listen_addresses=''`): TCP-n nem érhető el,
+csak az app konténerrel megosztott Unix-socketen. A hitelesítés ezért `trust` – a hozzáférést a socket
+kötetének elérése adja (az app konténer és a host rootja). Jelszó nincs, így titok sem kerülhet a repóba.
+
 ## Hatókör
 
 - A szerveralkalmazás (API, hitelesítés, adatkezelés) és a PWA.

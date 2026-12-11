@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Kalória – visszaállítás egy korábbi mentésből.
-#   sudo /opt/kaloria/scripts/restore.sh [mentés-fájl.db.gz] [--yes]
+#   sudo /opt/kaloria/scripts/restore.sh [mentés-fájl.json.gz] [--yes]
+# A 2.x JSON-mentései és az 1.x SQLite-mentései (.db.gz) is visszaállíthatók.
 # A visszaállítás előtt a jelenlegi adatbázisról is készül biztonsági másolat.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
@@ -20,7 +21,7 @@ BK="$KALORIA_DIR/backups"
 title "Kalória visszaállítás"
 
 if [ -z "$FILE" ]; then
-  mapfile -t list < <(find "$BK" -maxdepth 1 -name 'kaloria-*.db.gz' -printf '%T@ %f\n' 2>/dev/null | sort -rn | head -n 15 | cut -d' ' -f2)
+  mapfile -t list < <(find "$BK" -maxdepth 1 -regex '.*/kaloria-.*\.\(json\|db\)\.gz' -printf '%T@ %f\n' 2>/dev/null | sort -rn | head -n 15 | cut -d' ' -f2)
   [ "${#list[@]}" -gt 0 ] || die "Nincs mentés itt: $BK"
   i=1
   for f in "${list[@]}"; do
@@ -35,10 +36,16 @@ fi
 case "$FILE" in /*) SRC="$FILE" ;; *) SRC="$BK/$(basename "$FILE")" ;; esac
 [ -f "$SRC" ] || die "Nincs ilyen fájl: $SRC"
 
-tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
-gzip -dc "$SRC" >"$tmp" || die "A mentés sérült (gzip)."
-[ "$(head -c 15 "$tmp")" = "SQLite format 3" ] || die "A fájl nem SQLite-adatbázis."
+gzip -t "$SRC" 2>/dev/null || die "A mentés sérült (gzip)."
+case "$(gzip -dc "$SRC" | head -c 15)" in
+  '{"format":"kalo' | 'SQLite format 3') ;;
+  *) die "A fájl nem Kalória-mentés." ;;
+esac
+# a konténer a /backups mappából olvas: más helyről előbb oda másoljuk
+if [ "$(dirname "$SRC")" != "$BK" ]; then
+  $SUDO cp "$SRC" "$BK/" && $SUDO chown 1000:1000 "$BK/$(basename "$SRC")"
+fi
+NAME="$(basename "$SRC")"
 
 warn "A jelenlegi adatok helyére a(z) $(basename "$SRC") kerül."
 confirm "Folytatod?" n || [ "$NON_INTERACTIVE" = 1 ] || die "Megszakítva."
@@ -48,10 +55,10 @@ name="$(compose exec -T app node dist/server.js backup restore 2>/dev/null | tai
 if [ -n "$name" ]; then ok "Előtte-mentés: $BK/$name"; else warn "A jelenlegi állapotot nem sikerült menteni (fut az app?)."; fi
 
 compose stop app
-DB="$KALORIA_DIR/data/kaloria.db"
-$SUDO rm -f "$DB-wal" "$DB-shm"
-$SUDO cp "$tmp" "$DB"
-$SUDO chown 1000:1000 "$DB"
-$SUDO chmod 600 "$DB"
+# egyszeri konténer ugyanazzal a konfigurációval: a séma újralétrehozása, majd az adatok betöltése
+compose run --rm --no-deps -T app node dist/server.js restore "$NAME" || {
+  compose start app
+  die "A visszaállítás sikertelen – az adatbázis a korábbi mentésből (fent) visszaállítható."
+}
 compose start app
 if wait_health 90; then ok "Visszaállítva és fut."; else die "Az alkalmazás nem indult el a visszaállítás után – nézd meg: docker compose logs app"; fi

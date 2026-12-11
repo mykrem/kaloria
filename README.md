@@ -78,8 +78,14 @@ Dockerhez: a gomb csak egy kérésfájlt ír a `/opt/kaloria/control/inbox` mapp
 `docker-compose.yml`-je és szkriptjei, új image, health-ellenőrzés, hiba esetén visszaállás). Az állapot és a
 napló élőben látszik a felületen. Az ügynököt az `install.sh` telepíti (újrafuttatva meglévő telepítéshez is).
 
-A mentések helye: `/opt/kaloria/backups` (`kaloria-ÉÉÉÉ-HH-NN-óóppmm.db.gz`). Az app naponta magától ment
-(`BACKUP_HOUR`, alapból 3:00), és 14 napig őrzi meg őket (`BACKUP_RETENTION_DAYS`).
+**Adatbázis:** PostgreSQL 17 a `db` konténerben, az adatok a `/opt/kaloria/pgdata` mappában. A Postgres-nek
+nincs hálózata és nincs portja: csak az app konténer éri el egy közös Unix-socketen, ezért jelszó sem kell
+hozzá. Az 1.x-es SQLite-adatbázist (`data/kaloria.db`) a 2.0 első indításkor automatikusan átveszi; a régi
+fájl megmarad, így egy esetleges visszaállás az 1.x verzióra is működik.
+
+A mentések helye: `/opt/kaloria/backups` (`kaloria-ÉÉÉÉ-HH-NN-óóppmm.json.gz` – az összes tábla JSON-ban,
+konzisztens pillanatképből). Az app naponta magától ment (`BACKUP_HOUR`, alapból 3:00), és 14 napig őrzi meg
+őket (`BACKUP_RETENTION_DAYS`). A `restore.sh` az 1.x SQLite-mentéseit (`.db.gz`) is visszaállítja.
 
 ## Beállítások
 
@@ -99,14 +105,14 @@ kulcs esetén az app érthető üzenettel leáll. A titkok csak a `.env`-ben vag
 
 ## Architektúra röviden
 
-| Réteg     | Technológia                                                                        |
-| --------- | ---------------------------------------------------------------------------------- |
-| Backend   | Node.js 26 LTS, TypeScript, Fastify, Drizzle ORM + better-sqlite3 (WAL), Zod, pino |
-| Frontend  | React, Vite, Tailwind CSS, TanStack Query, Recharts, vite-plugin-pwa (Workbox)     |
-| Hitelesít | `@simplewebauthn/server` + `@simplewebauthn/browser`, szerveroldali munkamenetek   |
-| AI        | Groq Chat Completions API, strict JSON Schema kimenet Zod-validálással             |
-| Futtatás  | Egyetlen, csak olvasható konténer (API + statikus frontend), `127.0.0.1:8090`      |
-| HTTPS     | A hoston futó **cloudflared** (Cloudflare Tunnel)                                  |
+| Réteg     | Technológia                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------- |
+| Backend   | Node.js 26 LTS, TypeScript, Fastify, Drizzle ORM + PostgreSQL 17 (node-postgres), Zod, pino |
+| Frontend  | React, Vite, Tailwind CSS, TanStack Query, Recharts, vite-plugin-pwa (Workbox)              |
+| Hitelesít | `@simplewebauthn/server` + `@simplewebauthn/browser`, szerveroldali munkamenetek            |
+| AI        | Groq Chat Completions API, strict JSON Schema kimenet Zod-validálással                      |
+| Futtatás  | Csak olvasható app konténer (API + frontend, `127.0.0.1:8090`) + hálózat nélküli Postgres   |
+| HTTPS     | A hoston futó **cloudflared** (Cloudflare Tunnel)                                           |
 
 ## Fejlesztés
 
@@ -117,14 +123,15 @@ npm install
 cp .env.example .env
 # .env: RP_ID=localhost, ORIGIN=http://localhost:5173,
 #       MASTER_KEY és SESSION_SECRET: openssl rand -base64 32
-npm run dev:server    # API: http://localhost:8090
+npm run dev:server    # API: http://localhost:8090 – adatbázis: beágyazott Postgres (PGlite) a data/pg-ben,
+                      # vagy DATABASE_URL=postgres://… egy valódi szerverhez
 npm run dev:web       # Frontend: http://localhost:5173
 ```
 
 ```bash
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # Vitest (egység + API)
+npm test            # Vitest (egység + API, memóriabeli PGlite-on)
 npm run e2e         # Playwright (passkey, keresés, vonalkód, AI-mock, offline szinkron)
 npm run build       # frontend + szerver bundle
 ```

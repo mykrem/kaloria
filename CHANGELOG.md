@@ -5,6 +5,26 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-12
+
+### Módosítva (nem visszafelé kompatibilis)
+
+- **PostgreSQL az SQLite helyett.** Új `db` szolgáltatás (PostgreSQL 17, Raspberry Pi-re hangolva) a
+  `docker-compose.yml`-ben; az adatok a `pgdata/` mappában. A Postgres-nek nincs hálózata és portja, csak az app
+  éri el egy közös Unix-socketen – jelszó nélkül, titok nélkül.
+- **Automatikus átállás:** az első induláskor az app átveszi az 1.x SQLite-adatbázist (`data/kaloria.db`),
+  ha az új adatbázis még üres. A régi fájl megmarad, így a visszaállás az 1.x verzióra is működik.
+- **Mentések JSON-ban** (`kaloria-…json.gz`): az összes tábla egy konzisztens pillanatképből. A
+  visszaállítás (`restore.sh`, admin, frissítés utáni visszaállás) a sémát a futó verzió migrációival hozza
+  létre, majd betölti az adatokat; az 1.x `.db.gz` mentései is visszaállíthatók.
+- Fejlesztéshez és tesztekhez beágyazott Postgres (PGlite): `DATABASE_URL` nélkül a `data/pg` mappába ír.
+
+### Frissítés
+
+- Az admin felületről vagy `sudo /opt/kaloria/scripts/update.sh`-val: a frissítés letölti az új
+  `docker-compose.yml`-t és a Postgres image-et, az app az első induláskor átveszi az adatokat. Előtte
+  automatikus mentés készül; ha az új verzió nem indul el, minden visszaáll az 1.x-re.
+
 ## [1.5.0] - 2026-12-11
 
 ### Hozzáadva
@@ -177,7 +197,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/mykrem/kaloria/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/mykrem/kaloria/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/mykrem/kaloria/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/mykrem/kaloria/compare/v1.2.0...v1.3.0

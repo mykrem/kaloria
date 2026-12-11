@@ -1,6 +1,6 @@
 {
   "name": "@kaloria/server",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@fastify/cookie": "^11.1.5",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
@@ -20,11 +21,13 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.9",
     "fastify-plugin": "^6.0.1",
+    "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "^4.3.5"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15"

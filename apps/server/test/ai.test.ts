@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { MealAnalysisSchema } from '@kaloria/shared';
@@ -286,9 +287,11 @@ describe('AI végpontok', () => {
     expect(u.total.calls).toBe(2);
     expect(u.total.costUsd).toBeCloseTo((1500 * 0.33 + 300 * 0.71) / 1e6, 4);
     // az adatbázisban nincs nyers kulcs
-    const raw = app.db.$client.prepare("select value from app_settings where key='aiKeyEnc'").get() as {
-      value: string;
-    };
+    const raw = (
+      (await app.db.execute(sql`select value from app_settings where key = 'aiKeyEnc'`)) as unknown as {
+        rows: { value: string }[];
+      }
+    ).rows[0]!;
     expect(raw.value).toMatch(/^"v1\./);
   });
 

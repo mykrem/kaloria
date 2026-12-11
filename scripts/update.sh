@@ -179,15 +179,24 @@ $SUDO cp -p "$BK_DIR/docker-compose.yml" "$KALORIA_DIR/docker-compose.yml"
 $SUDO cp -p "$BK_DIR/.env" "$ENV_FILE"
 $SUDO cp -rp "$BK_DIR/scripts/." "$KALORIA_DIR/scripts/"
 [ -n "$old_id" ] || finish failed "Az új verzió nem indult el, és nincs korábbi image a visszaálláshoz." 1
-# az adatbázis visszaállítása (az új verzió migrációja már lefuthatott)
-if [ -n "$pre" ] && [ -f "$KALORIA_DIR/backups/$pre" ]; then
-  DB="$KALORIA_DIR/data/kaloria.db"
-  $SUDO rm -f "$DB-wal" "$DB-shm"
-  gzip -dc "$KALORIA_DIR/backups/$pre" | $SUDO tee "$DB" >/dev/null
-  $SUDO chown 1000:1000 "$DB"
-  ok "Adatbázis visszaállítva: $pre"
-fi
 $SUDO docker tag "$old_id" "$image_old"
+# az adatbázis visszaállítása (az új verzió migrációja már lefuthatott)
+case "$pre" in
+  *.db.gz) # 1.x: SQLite-fájl
+    if [ -f "$KALORIA_DIR/backups/$pre" ]; then
+      DB="$KALORIA_DIR/data/kaloria.db"
+      $SUDO rm -f "$DB-wal" "$DB-shm"
+      gzip -dc "$KALORIA_DIR/backups/$pre" | $SUDO tee "$DB" >/dev/null
+      $SUDO chown 1000:1000 "$DB"
+      ok "Adatbázis visszaállítva: $pre"
+    fi
+    ;;
+  *.json.gz) # 2.x: PostgreSQL – az előző verzió állítja vissza a saját sémájával
+    compose up -d --pull never db
+    if compose run --rm --no-deps -T app node dist/server.js restore "$pre"; then ok "Adatbázis visszaállítva: $pre"
+    else warn "Az adatbázist nem sikerült visszaállítani – kézzel: sudo $KALORIA_DIR/scripts/restore.sh $pre"; fi
+    ;;
+esac
 compose up -d --pull never
 rm -rf "$BK_DIR"
 wait_health 120 || finish failed "Az új verzió nem indult el, és a visszaállás sem sikerült – nézd meg: docker compose logs app" 1

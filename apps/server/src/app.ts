@@ -6,7 +6,8 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Config } from './config.js';
-import { openDb, type Db } from './db/index.js';
+import { openDb, type Db, type DbHandle } from './db/index.js';
+import { importLegacySqlite } from './db/legacy.js';
 import { clientIp } from './lib/ip.js';
 import { healthRoutes } from './routes/health.js';
 import { adminRoutes } from './routes/admin.js';
@@ -33,6 +34,7 @@ import type { Usda } from './foods/usda.js';
 declare module 'fastify' {
   interface FastifyInstance {
     db: Db;
+    dbKind: DbHandle['kind'];
     config: Config;
     appVersion: string;
     settings: SettingsStore;
@@ -55,7 +57,8 @@ export interface Overrides {
 
 export interface BuildOptions {
   config: Config;
-  db?: Db;
+  /** kész adatbázis (tesztek); különben a config.DATABASE_URL alapján nyitjuk meg */
+  db?: DbHandle;
   logger?: FastifyServerOptions['logger'];
   overrides?: Overrides;
 }
@@ -87,15 +90,20 @@ export async function buildApp({
   });
 
   app.decorate('config', config);
-  app.decorate('db', db ?? openDb(resolve(config.DATA_DIR, 'kaloria.db')));
+  const handle = db ?? (await openDb(config.DATABASE_URL ?? `pglite:${resolve(config.DATA_DIR, 'pg')}`));
+  app.decorate('db', handle.db);
+  app.decorate('dbKind', handle.kind);
   app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
+  // korábbi (1.x) SQLite-adatbázis egyszeri átvétele, ha az új adatbázis még üres
+  await importLegacySqlite(app.db, resolve(config.DATA_DIR, 'kaloria.db'), app.log);
   app.decorate('settings', new SettingsStore(app.db));
+  await app.settings.load();
   app.decorate('overrides', overrides);
   app.decorate('ai', new Groq(app));
   app.decorate('aiConfigured', () => Boolean(app.ai.globalKey()));
 
   app.addHook('onClose', async () => {
-    app.db.$client.close();
+    await handle.close();
   });
 
   await app.register(cookie, { secret: config.SESSION_SECRET });
@@ -167,10 +175,9 @@ export async function buildApp({
       return reply.code(err.status).send({ error: err.code, message: err.message, details: err.details });
     }
     const e = err as { statusCode?: number; validation?: unknown; message: string; code?: string };
-    // a Drizzle a SQLite-hibát `cause`-ba csomagolja
-    const dbCode = e.code ?? (err as { cause?: { code?: string } }).cause?.code;
-    // ON DELETE RESTRICT esetén a SQLite SQLITE_CONSTRAINT_TRIGGER kódot ad
-    if (dbCode === 'SQLITE_CONSTRAINT_FOREIGNKEY' || /FOREIGN KEY constraint failed/.test(e.message)) {
+    // a Drizzle a Postgres-hibát `cause`-ba csomagolja; 23503 = foreign_key_violation, 23001 = restrict_violation
+    const dbCode = (err as { cause?: { code?: string } }).cause?.code ?? e.code;
+    if (dbCode === '23503' || dbCode === '23001') {
       return reply.code(409).send({
         error: 'in_use',
         message: 'Az elem használatban van (pl. egy receptben), ezért nem törölhető.',

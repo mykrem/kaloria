@@ -48,25 +48,24 @@ export function codeHash(app: FastifyInstance, code: string) {
 }
 
 /** Új helyreállító kódok: a régiek törlődnek. A nyers kódokat csak egyszer adjuk vissza. */
-export function issueRecoveryCodes(app: FastifyInstance, db: Db, userId: string): string[] {
+export async function issueRecoveryCodes(app: FastifyInstance, db: Db, userId: string): Promise<string[]> {
   const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => humanCode(3, 4));
-  db.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId)).run();
-  db.insert(recoveryCodes)
-    .values(codes.map((c) => ({ userId, codeHash: codeHash(app, c) })))
-    .run();
+  await db.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId));
+  await db.insert(recoveryCodes).values(codes.map((c) => ({ userId, codeHash: codeHash(app, c) })));
   return codes;
 }
 
-function userCount(db: Db): number {
-  return db.select({ n: count() }).from(users).get()?.n ?? 0;
+async function userCount(db: Db): Promise<number> {
+  return (await db.select({ n: count() }).from(users))[0]?.n ?? 0;
 }
 
-function findInvite(app: FastifyInstance, code: string) {
-  const inv = app.db
-    .select()
-    .from(invites)
-    .where(eq(invites.codeHash, codeHash(app, code)))
-    .get();
+async function findInvite(app: FastifyInstance, code: string) {
+  const inv = (
+    await app.db
+      .select()
+      .from(invites)
+      .where(eq(invites.codeHash, codeHash(app, code)))
+  )[0];
   if (!inv) return null;
   if (inv.uses >= inv.maxUses) return null;
   if (inv.expiresAt && inv.expiresAt.getTime() < Date.now()) return null;
@@ -86,7 +85,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.get('/api/auth/status', async (): Promise<AuthStatus> => {
     return {
-      setupRequired: userCount(app.db) === 0,
+      setupRequired: (await userCount(app.db)) === 0,
       registrationMode: app.settings.get('registrationMode'),
     };
   });
@@ -104,26 +103,24 @@ export async function authRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    const setup = userCount(app.db) === 0;
+    const setup = (await userCount(app.db)) === 0;
     let inviteId: string | null = null;
     if (!setup) {
       const mode = app.settings.get('registrationMode');
       if (mode === 'closed') throw forbidden('A regisztráció jelenleg le van zárva.');
       if (mode === 'invite') {
-        const inv = body.inviteCode ? findInvite(app, body.inviteCode) : null;
+        const inv = body.inviteCode ? await findInvite(app, body.inviteCode) : null;
         if (!inv)
           throw new HttpError(403, 'invite_required', 'Érvényes meghívókód szükséges a regisztrációhoz.');
         inviteId = inv.id;
       } else if (body.inviteCode) {
-        inviteId = findInvite(app, body.inviteCode)?.id ?? null;
+        inviteId = (await findInvite(app, body.inviteCode))?.id ?? null;
       }
     }
     const usernameNorm = normalizeUsername(body.username);
-    const taken = app.db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.usernameNorm, usernameNorm))
-      .get();
+    const taken = (
+      await app.db.select({ id: users.id }).from(users).where(eq(users.usernameNorm, usernameNorm))
+    )[0];
     if (taken) throw conflict('Ez a felhasználónév már foglalt.');
 
     const webauthnUserId = randomToken(32);
@@ -143,7 +140,7 @@ export async function authRoutes(app: FastifyInstance) {
       webauthnUserId,
       inviteId,
     };
-    const challengeId = storeChallenge(app, 'register', options.challenge, { payload });
+    const challengeId = await storeChallenge(app, 'register', options.challenge, { payload });
     return { challengeId, options };
   });
 
@@ -156,7 +153,7 @@ export async function authRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    const ch = takeChallenge(app, body.challengeId, 'register');
+    const ch = await takeChallenge(app, body.challengeId, 'register');
     const p = JSON.parse(ch.payload ?? '{}') as RegisterPayload;
 
     let verification;
@@ -175,8 +172,8 @@ export async function authRoutes(app: FastifyInstance) {
     if (!verification.verified) throw badRequest('A passkey nem ellenőrizhető. Próbáld újra.');
     const info = verification.registrationInfo;
 
-    const created = app.db.transaction((tx) => {
-      const isFirst = (tx.select({ n: count() }).from(users).get()?.n ?? 0) === 0;
+    const created = await app.db.transaction(async (tx) => {
+      const isFirst = ((await tx.select({ n: count() }).from(users))[0]?.n ?? 0) === 0;
       if (!isFirst && app.settings.get('registrationMode') === 'closed') {
         throw forbidden('A regisztráció jelenleg le van zárva.');
       }
@@ -184,52 +181,49 @@ export async function authRoutes(app: FastifyInstance) {
         throw new HttpError(403, 'invite_required', 'Érvényes meghívókód szükséges a regisztrációhoz.');
       }
       if (p.inviteId && !isFirst) {
-        const inv = tx.select().from(invites).where(eq(invites.id, p.inviteId)).get();
+        const inv = (await tx.select().from(invites).where(eq(invites.id, p.inviteId)))[0];
         if (!inv || inv.uses >= inv.maxUses || (inv.expiresAt && inv.expiresAt.getTime() < Date.now())) {
           throw new HttpError(403, 'invite_required', 'A meghívókód már nem érvényes.');
         }
-        tx.update(invites)
+        await tx
+          .update(invites)
           .set({ uses: inv.uses + 1 })
-          .where(eq(invites.id, inv.id))
-          .run();
+          .where(eq(invites.id, inv.id));
       }
-      const exists = tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.usernameNorm, p.usernameNorm))
-        .get();
+      const exists = (
+        await tx.select({ id: users.id }).from(users).where(eq(users.usernameNorm, p.usernameNorm))
+      )[0];
       if (exists) throw conflict('Ez a felhasználónév már foglalt.');
 
-      const user = tx
-        .insert(users)
-        .values({
-          username: p.username,
-          usernameNorm: p.usernameNorm,
-          displayName: p.displayName,
-          role: isFirst ? 'admin' : 'user',
-          webauthnUserId: p.webauthnUserId,
-        })
-        .returning()
-        .get();
-      tx.insert(credentials)
-        .values({
-          id: info.credential.id,
-          userId: user.id,
-          publicKey: toB64url(info.credential.publicKey),
-          counter: info.credential.counter,
-          transports: info.credential.transports?.join(',') ?? null,
-          deviceType: info.credentialDeviceType,
-          backedUp: info.credentialBackedUp,
-          aaguid: info.aaguid,
-          name: body.deviceName || guessDeviceName(req.headers['user-agent']),
-          lastUsedAt: new Date(),
-        })
-        .run();
-      const codes = issueRecoveryCodes(app, tx as unknown as Db, user.id);
+      const user = (
+        await tx
+          .insert(users)
+          .values({
+            username: p.username,
+            usernameNorm: p.usernameNorm,
+            displayName: p.displayName,
+            role: isFirst ? 'admin' : 'user',
+            webauthnUserId: p.webauthnUserId,
+          })
+          .returning()
+      )[0]!;
+      await tx.insert(credentials).values({
+        id: info.credential.id,
+        userId: user.id,
+        publicKey: toB64url(info.credential.publicKey),
+        counter: info.credential.counter,
+        transports: info.credential.transports?.join(',') ?? null,
+        deviceType: info.credentialDeviceType,
+        backedUp: info.credentialBackedUp,
+        aaguid: info.aaguid,
+        name: body.deviceName || guessDeviceName(req.headers['user-agent']),
+        lastUsedAt: new Date(),
+      });
+      const codes = await issueRecoveryCodes(app, tx as unknown as Db, user.id);
       return { user, codes };
     });
 
-    app.createSession(req, reply, created.user.id);
+    await app.createSession(req, reply, created.user.id);
     req.log.info({ userId: created.user.id, role: created.user.role }, 'új felhasználó regisztrált');
     return {
       user: toMe({ ...created.user, sessionId: '', recovery: false }),
@@ -245,15 +239,15 @@ export async function authRoutes(app: FastifyInstance) {
     let userId: string | null = null;
     if (body.username) {
       const norm = normalizeUsername(body.username);
-      const user = app.db.select().from(users).where(eq(users.usernameNorm, norm)).get();
+      const user = (await app.db.select().from(users).where(eq(users.usernameNorm, norm)))[0];
       if (user && !user.disabled) {
         userId = user.id;
-        allow = app.db
-          .select({ id: credentials.id, transports: credentials.transports })
-          .from(credentials)
-          .where(eq(credentials.userId, user.id))
-          .all()
-          .map((c) => ({ id: c.id, transports: c.transports ? c.transports.split(',') : undefined }));
+        allow = (
+          await app.db
+            .select({ id: credentials.id, transports: credentials.transports })
+            .from(credentials)
+            .where(eq(credentials.userId, user.id))
+        ).map((c) => ({ id: c.id, transports: c.transports ? c.transports.split(',') : undefined }));
       } else {
         // Felsorolás elleni védelem: nem létező névre is determinisztikus, valószerű választ adunk.
         allow = [{ id: hmac(app.config.SESSION_SECRET, `fake:${norm}`), transports: ['internal', 'hybrid'] }];
@@ -266,7 +260,7 @@ export async function authRoutes(app: FastifyInstance) {
       allowCredentials: allow,
       userVerification: 'preferred',
     });
-    const challengeId = storeChallenge(app, 'login', options.challenge, { userId });
+    const challengeId = await storeChallenge(app, 'login', options.challenge, { userId });
     return { challengeId, options };
   });
 
@@ -275,11 +269,11 @@ export async function authRoutes(app: FastifyInstance) {
       z.object({ challengeId: z.string().uuid(), response: AuthenticationJsonSchema }),
       req.body,
     );
-    const ch = takeChallenge(app, body.challengeId, 'login');
-    const cred = app.db.select().from(credentials).where(eq(credentials.id, body.response.id)).get();
+    const ch = await takeChallenge(app, body.challengeId, 'login');
+    const cred = (await app.db.select().from(credentials).where(eq(credentials.id, body.response.id)))[0];
     if (!cred || (ch.userId && ch.userId !== cred.userId))
       throw new HttpError(401, 'login_failed', LOGIN_FAILED);
-    const user = app.db.select().from(users).where(eq(users.id, cred.userId)).get();
+    const user = (await app.db.select().from(users).where(eq(users.id, cred.userId)))[0];
     if (!user || user.disabled) throw new HttpError(401, 'login_failed', LOGIN_FAILED);
 
     let verification;
@@ -307,16 +301,15 @@ export async function authRoutes(app: FastifyInstance) {
     const handle = body.response.response.userHandle;
     if (handle && handle !== user.webauthnUserId) throw new HttpError(401, 'login_failed', LOGIN_FAILED);
 
-    app.db
+    await app.db
       .update(credentials)
       .set({
         counter: verification.authenticationInfo.newCounter,
         lastUsedAt: new Date(),
         backedUp: verification.authenticationInfo.credentialBackedUp,
       })
-      .where(eq(credentials.id, cred.id))
-      .run();
-    app.createSession(req, reply, user.id);
+      .where(eq(credentials.id, cred.id));
+    await app.createSession(req, reply, user.id);
     return { user: toMe({ ...user, sessionId: '', recovery: false }) };
   });
 
@@ -327,48 +320,51 @@ export async function authRoutes(app: FastifyInstance) {
       z.object({ username: z.string().trim().min(1).max(64), code: z.string().trim().min(8).max(40) }),
       req.body,
     );
-    const user = app.db
-      .select()
-      .from(users)
-      .where(eq(users.usernameNorm, normalizeUsername(body.username)))
-      .get();
+    const user = (
+      await app.db
+        .select()
+        .from(users)
+        .where(eq(users.usernameNorm, normalizeUsername(body.username)))
+    )[0];
     const hash = codeHash(app, body.code);
     const used = user
-      ? app.db
-          .update(recoveryCodes)
-          .set({ usedAt: new Date() })
-          .where(
-            and(
-              eq(recoveryCodes.userId, user.id),
-              eq(recoveryCodes.codeHash, hash),
-              isNull(recoveryCodes.usedAt),
-            ),
-          )
-          .returning({ id: recoveryCodes.id })
-          .get()
+      ? (
+          await app.db
+            .update(recoveryCodes)
+            .set({ usedAt: new Date() })
+            .where(
+              and(
+                eq(recoveryCodes.userId, user.id),
+                eq(recoveryCodes.codeHash, hash),
+                isNull(recoveryCodes.usedAt),
+              ),
+            )
+            .returning({ id: recoveryCodes.id })
+        )[0]
       : undefined;
     if (!user || user.disabled || !used) throw new HttpError(401, 'login_failed', LOGIN_FAILED);
-    app.createSession(req, reply, user.id, true);
+    await app.createSession(req, reply, user.id, true);
     req.log.warn({ userId: user.id }, 'belépés helyreállító kóddal');
     const remaining =
-      app.db
-        .select({ n: count() })
-        .from(recoveryCodes)
-        .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
-        .get()?.n ?? 0;
+      (
+        await app.db
+          .select({ n: count() })
+          .from(recoveryCodes)
+          .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
+      )[0]?.n ?? 0;
     return { user: toMe({ ...user, sessionId: '', recovery: true }), remainingCodes: remaining };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
-    app.destroySession(req, reply);
+    await app.destroySession(req, reply);
     return { ok: true };
   });
 
   // Az összes többi eszköz kiléptetése
   app.post('/api/auth/logout-others', { preHandler: app.requireUser }, async (req: FastifyRequest) => {
     const u = req.user!;
-    const all = app.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, u.id)).all();
-    for (const s of all) if (s.id !== u.sessionId) app.db.delete(sessions).where(eq(sessions.id, s.id)).run();
+    const all = await app.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, u.id));
+    for (const s of all) if (s.id !== u.sessionId) await app.db.delete(sessions).where(eq(sessions.id, s.id));
     return { ok: true, removed: all.length - 1 };
   });
 }

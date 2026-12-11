@@ -110,9 +110,9 @@ export class Groq {
       : null;
   }
 
-  keyFor(userId: string | null): KeyInfo | null {
+  async keyFor(userId: string | null): Promise<KeyInfo | null> {
     if (userId && this.app.settings.get('allowUserKeys')) {
-      const u = this.app.db.select({ k: users.aiKeyEnc }).from(users).where(eq(users.id, userId)).get();
+      const u = (await this.app.db.select({ k: users.aiKeyEnc }).from(users).where(eq(users.id, userId)))[0];
       if (u?.k) {
         try {
           return { key: decryptSecret(this.app.config.MASTER_KEY, u.k), ownKey: true, source: 'user' };
@@ -131,28 +131,31 @@ export class Groq {
       : (s.get('aiTextModel') ?? this.app.config.GROQ_TEXT_MODEL);
   }
 
-  limitFor(userId: string): number {
-    const u = this.app.db.select({ l: users.aiDailyLimit }).from(users).where(eq(users.id, userId)).get();
+  async limitFor(userId: string): Promise<number> {
+    const u = (
+      await this.app.db.select({ l: users.aiDailyLimit }).from(users).where(eq(users.id, userId))
+    )[0];
     return u?.l ?? this.app.settings.get('aiDailyLimit');
   }
 
   /** A mai (helyi idő szerinti) hívások száma, saját kulcsos és teszthívások nélkül. */
-  usedToday(userId: string): number {
+  async usedToday(userId: string): Promise<number> {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     return (
-      this.app.db
-        .select({ c: count() })
-        .from(aiCalls)
-        .where(
-          and(
-            eq(aiCalls.userId, userId),
-            gte(aiCalls.createdAt, start),
-            eq(aiCalls.ownKey, false),
-            sql`${aiCalls.kind} not in ('test', 'translate')`,
-          ),
-        )
-        .get()?.c ?? 0
+      (
+        await this.app.db
+          .select({ c: count() })
+          .from(aiCalls)
+          .where(
+            and(
+              eq(aiCalls.userId, userId),
+              gte(aiCalls.createdAt, start),
+              eq(aiCalls.ownKey, false),
+              sql`${aiCalls.kind} not in ('test', 'translate')`,
+            ),
+          )
+      )[0]?.c ?? 0
     );
   }
 
@@ -164,9 +167,9 @@ export class Groq {
     return (input * pin + output * pout) / 1_000_000;
   }
 
-  private record(v: Omit<typeof aiCalls.$inferInsert, 'id'>) {
+  private async record(v: Omit<typeof aiCalls.$inferInsert, 'id'>) {
     try {
-      this.app.db.insert(aiCalls).values(v).run();
+      await this.app.db.insert(aiCalls).values(v);
     } catch (e) {
       this.app.log.warn({ err: e }, 'ai_calls naplózás sikertelen');
     }
@@ -213,7 +216,7 @@ export class Groq {
   }
 
   async call<T>(c: CallInput<T>): Promise<CallResult<T>> {
-    const key = this.keyFor(c.userId);
+    const key = await this.keyFor(c.userId);
     if (!key)
       throw new AiError(
         503,
@@ -221,8 +224,8 @@ export class Groq {
         'Az AI-funkciók nincsenek beállítva. Kérd meg az adminisztrátort, vagy rögzíts kézzel.',
       );
     if (c.userId && !key.ownKey && !c.skipLimit) {
-      const limit = this.limitFor(c.userId);
-      if (this.usedToday(c.userId) >= limit)
+      const limit = await this.limitFor(c.userId);
+      if ((await this.usedToday(c.userId)) >= limit)
         throw new AiError(
           429,
           'ai_limit',
@@ -253,7 +256,7 @@ export class Groq {
           : e instanceof UpstreamError && /Időtúllépés/.test(e.message)
             ? 'Az AI nem válaszolt időben. Próbáld újra, vagy rögzíts kézzel.'
             : 'Az AI-szolgáltatás most nem érhető el. Próbáld újra később, vagy rögzíts kézzel.';
-      this.record({
+      await this.record({
         ...base,
         ok: false,
         error: (e as Error).message.slice(0, 300),
@@ -264,7 +267,7 @@ export class Groq {
     if (!res.ok) {
       const detail = errorText(raw) || `HTTP ${res.status}`;
       const code = typeof raw?.error === 'object' ? (raw.error.code ?? '') : '';
-      this.record({ ...base, ok: false, error: detail.slice(0, 300), latencyMs: Date.now() - t0 });
+      await this.record({ ...base, ok: false, error: detail.slice(0, 300), latencyMs: Date.now() - t0 });
       if (res.status === 401 || res.status === 403)
         throw new AiError(
           502,
@@ -296,7 +299,7 @@ export class Groq {
       if (choice?.finish_reason === 'length') throw new Error('a válasz túl hosszú (max_completion_tokens)');
       data = c.schema.parse(parseJsonLoose(choice?.message?.content ?? ''));
     } catch (e) {
-      this.record({
+      await this.record({
         ...base,
         ok: false,
         error: 'érvénytelen válasz: ' + (e as Error).message.slice(0, 200),
@@ -307,7 +310,7 @@ export class Groq {
       });
       throw new AiError(502, 'ai_invalid', 'Az AI válasza nem volt értelmezhető. Próbáld újra.');
     }
-    this.record({
+    await this.record({
       ...base,
       ok: true,
       inputTokens: usage.input,

@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { appSettings } from '../db/schema.js';
 import type { RegistrationMode } from '@kaloria/shared';
@@ -44,9 +44,9 @@ export class SettingsStore {
   private cache: Settings | null = null;
   constructor(private db: Db) {}
 
-  all(): Settings {
-    if (this.cache) return this.cache;
-    const rows = this.db.select().from(appSettings).all();
+  /** induláskor (és visszaállítás után) betölti az adatbázisból; utána a gyorsítótárból olvasunk */
+  async load(): Promise<Settings> {
+    const rows = await this.db.select().from(appSettings);
     const s: Settings = { ...DEFAULT_SETTINGS };
     for (const r of rows) {
       if (r.key in s) (s as unknown as Record<string, unknown>)[r.key] = JSON.parse(r.value);
@@ -55,25 +55,29 @@ export class SettingsStore {
     return s;
   }
 
+  all(): Settings {
+    if (!this.cache) throw new Error('A beállítások még nincsenek betöltve.');
+    return this.cache;
+  }
+
   get<K extends keyof Settings>(key: K): Settings[K] {
     return this.all()[key];
   }
 
-  set<K extends keyof Settings>(key: K, value: Settings[K]): void {
+  async set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
     const v = JSON.stringify(value);
-    this.db
+    await this.db
       .insert(appSettings)
       .values({ key, value: v })
       .onConflictDoUpdate({
         target: appSettings.key,
-        set: { value: v, updatedAt: sql`(unixepoch('subsec') * 1000)` },
-      })
-      .run();
-    this.cache = null;
+        set: { value: v, updatedAt: new Date() },
+      });
+    this.cache = { ...this.all(), [key]: value };
   }
 
-  delete(key: keyof Settings): void {
-    this.db.delete(appSettings).where(eq(appSettings.key, key)).run();
-    this.cache = null;
+  async delete(key: keyof Settings): Promise<void> {
+    await this.db.delete(appSettings).where(eq(appSettings.key, key));
+    this.cache = { ...this.all(), [key]: DEFAULT_SETTINGS[key] };
   }
 }

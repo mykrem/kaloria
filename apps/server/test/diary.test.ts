@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { todayISO } from '@kaloria/shared';
 import { makeApp } from './helpers.js';
 import { Client, ORIGIN, register } from './client.js';
 import { VirtualAuthenticator } from './virtual-authenticator.js';
@@ -276,9 +277,7 @@ describe('célok és testméretek', () => {
     expect(g.profile.weightKg).toBe(64);
     expect((await c.get('/api/body')).json().items[0].weightKg).toBe(64);
     // a napi nézet is mutatja a célt
-    expect(
-      (await c.get(`/api/log?date=${new Date().toISOString().slice(0, 10)}`)).json().goal,
-    ).not.toBeNull();
+    expect((await c.get(`/api/log?date=${todayISO()}`)).json().goal).not.toBeNull();
   });
 
   it('kézi cél felülírás, a régi napokra a korábbi cél érvényes', async () => {

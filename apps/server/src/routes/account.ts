@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { and, asc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
-import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import type { PgTable } from 'drizzle-orm/pg-core';
+import type { Tx } from '../db/index.js';
 import type { FastifyInstance } from 'fastify';
 import {
   bodyMetrics,
@@ -21,12 +22,12 @@ import { badRequest, conflict } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 
 /** Dátum típusú oszlopok → ms (export) / Date (import). */
-function tsColumns(t: SQLiteTable) {
+function tsColumns(t: PgTable) {
   return Object.entries(getTableColumns(t))
-    .filter(([, c]) => c.columnType === 'SQLiteTimestamp')
+    .filter(([, c]) => c.columnType === 'PgTimestamp')
     .map(([k]) => k);
 }
-const toJson = (t: SQLiteTable) => {
+const toJson = (t: PgTable) => {
   const ts = tsColumns(t);
   return (r: Record<string, unknown>) => {
     const o = { ...r };
@@ -34,7 +35,7 @@ const toJson = (t: SQLiteTable) => {
     return o;
   };
 };
-const fromJson = (t: SQLiteTable) => {
+const fromJson = (t: PgTable) => {
   const ts = tsColumns(t);
   const cols = new Set(Object.keys(getTableColumns(t)));
   return (r: Record<string, unknown>) => {
@@ -81,19 +82,13 @@ export async function accountRoutes(app: FastifyInstance) {
 
       if (format === 'csv') {
         const meals = new Map(
-          db
-            .select()
-            .from(mealTypes)
-            .where(eq(mealTypes.userId, uid))
-            .all()
-            .map((m) => [m.id, m.name]),
+          (await db.select().from(mealTypes).where(eq(mealTypes.userId, uid))).map((m) => [m.id, m.name]),
         );
-        const rows = db
+        const rows = await db
           .select()
           .from(logEntries)
           .where(and(eq(logEntries.userId, uid), isNull(logEntries.deletedAt)))
-          .orderBy(asc(logEntries.date), asc(logEntries.createdAt))
-          .all();
+          .orderBy(asc(logEntries.date), asc(logEntries.createdAt));
         const head = [
           'Dátum',
           'Étkezés',
@@ -143,51 +138,57 @@ export async function accountRoutes(app: FastifyInstance) {
           .send('﻿' + [head.join(';'), ...lines].join('\r\n') + '\r\n');
       }
 
-      const ownFoods = db.select().from(foods).where(eq(foods.ownerId, uid)).all();
-      const ownRecipes = db.select().from(recipes).where(eq(recipes.userId, uid)).all();
+      const ownFoods = await db.select().from(foods).where(eq(foods.ownerId, uid));
+      const ownRecipes = await db.select().from(recipes).where(eq(recipes.userId, uid));
       const data = {
         app: 'kaloria',
         version: 1,
         exportedAt: Date.now(),
         user: { username: req.user!.username, displayName: req.user!.displayName },
-        profile: (() => {
-          const p = db.select().from(profiles).where(eq(profiles.userId, uid)).get();
+        profile: await (async () => {
+          const p = (await db.select().from(profiles).where(eq(profiles.userId, uid)))[0];
           return p ? toJson(profiles)(p) : null;
         })(),
-        goals: db.select().from(goals).where(eq(goals.userId, uid)).all().map(toJson(goals)),
-        meals: db.select().from(mealTypes).where(eq(mealTypes.userId, uid)).all().map(toJson(mealTypes)),
+        goals: (await db.select().from(goals).where(eq(goals.userId, uid))).map(toJson(goals)),
+        meals: (await db.select().from(mealTypes).where(eq(mealTypes.userId, uid))).map(toJson(mealTypes)),
         foods: ownFoods.map(toJson(foods)),
         foodUnits: ownFoods.length
-          ? db
-              .select()
-              .from(foodUnits)
-              .where(
-                inArray(
-                  foodUnits.foodId,
-                  ownFoods.map((f) => f.id),
-                ),
-              )
-              .all()
-              .map(toJson(foodUnits))
+          ? (
+              await db
+                .select()
+                .from(foodUnits)
+                .where(
+                  inArray(
+                    foodUnits.foodId,
+                    ownFoods.map((f) => f.id),
+                  ),
+                )
+            ).map(toJson(foodUnits))
           : [],
         recipes: ownRecipes.map(toJson(recipes)),
         recipeItems: ownRecipes.length
-          ? db
-              .select()
-              .from(recipeItems)
-              .where(
-                inArray(
-                  recipeItems.recipeId,
-                  ownRecipes.map((r) => r.id),
-                ),
-              )
-              .all()
-              .map(toJson(recipeItems))
+          ? (
+              await db
+                .select()
+                .from(recipeItems)
+                .where(
+                  inArray(
+                    recipeItems.recipeId,
+                    ownRecipes.map((r) => r.id),
+                  ),
+                )
+            ).map(toJson(recipeItems))
           : [],
-        favorites: db.select().from(favorites).where(eq(favorites.userId, uid)).all().map(toJson(favorites)),
-        entries: db.select().from(logEntries).where(eq(logEntries.userId, uid)).all().map(toJson(logEntries)),
-        water: db.select().from(waterLogs).where(eq(waterLogs.userId, uid)).all().map(toJson(waterLogs)),
-        body: db.select().from(bodyMetrics).where(eq(bodyMetrics.userId, uid)).all().map(toJson(bodyMetrics)),
+        favorites: (await db.select().from(favorites).where(eq(favorites.userId, uid))).map(
+          toJson(favorites),
+        ),
+        entries: (await db.select().from(logEntries).where(eq(logEntries.userId, uid))).map(
+          toJson(logEntries),
+        ),
+        water: (await db.select().from(waterLogs).where(eq(waterLogs.userId, uid))).map(toJson(waterLogs)),
+        body: (await db.select().from(bodyMetrics).where(eq(bodyMetrics.userId, uid))).map(
+          toJson(bodyMetrics),
+        ),
       };
       return reply
         .header('content-disposition', `attachment; filename="kaloria-export-${day}.json"`)
@@ -206,9 +207,10 @@ export async function accountRoutes(app: FastifyInstance) {
       const d = parse(ExportSchema, req.body);
       const uid = req.user!.id;
       const counts: Record<string, number> = {};
-      const ins = (
+      const ins = async (
+        tx: Tx,
         name: string,
-        table: SQLiteTable,
+        table: PgTable,
         rows: Record<string, unknown>[],
         patch: (r: Record<string, unknown>) => Record<string, unknown>,
       ) => {
@@ -216,30 +218,33 @@ export async function accountRoutes(app: FastifyInstance) {
         let n = 0;
         for (const r of rows) {
           try {
-            const res = db
-              .insert(table)
-              .values(patch(conv(r)) as never)
-              .onConflictDoNothing()
-              .run();
-            n += res.changes;
+            // mentési pont: egy hibás sor ne szakítsa meg az egész tranzakciót
+            const res = await tx.transaction((sp) =>
+              sp
+                .insert(table)
+                .values(patch(conv(r)) as never)
+                .onConflictDoNothing()
+                .returning(),
+            );
+            n += res.length;
           } catch {
             /* hibás / ütköző sor kihagyva */
           }
         }
         counts[name] = n;
       };
-      db.transaction(() => {
-        if (d.profile) ins('profile', profiles, [d.profile], (r) => ({ ...r, userId: uid }));
-        ins('goals', goals, d.goals, (r) => ({ ...r, userId: uid }));
-        ins('meals', mealTypes, d.meals, (r) => ({ ...r, userId: uid }));
-        ins('foods', foods, d.foods, (r) => ({ ...r, ownerId: uid }));
-        ins('foodUnits', foodUnits, d.foodUnits, (r) => r);
-        ins('recipes', recipes, d.recipes, (r) => ({ ...r, userId: uid }));
-        ins('recipeItems', recipeItems, d.recipeItems, (r) => r);
-        ins('favorites', favorites, d.favorites, (r) => ({ ...r, userId: uid }));
-        ins('entries', logEntries, d.entries, (r) => ({ ...r, userId: uid }));
-        ins('water', waterLogs, d.water, (r) => ({ ...r, userId: uid }));
-        ins('body', bodyMetrics, d.body, (r) => ({ ...r, userId: uid }));
+      await db.transaction(async (tx) => {
+        if (d.profile) await ins(tx, 'profile', profiles, [d.profile], (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'goals', goals, d.goals, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'meals', mealTypes, d.meals, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'foods', foods, d.foods, (r) => ({ ...r, ownerId: uid }));
+        await ins(tx, 'foodUnits', foodUnits, d.foodUnits, (r) => r);
+        await ins(tx, 'recipes', recipes, d.recipes, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'recipeItems', recipeItems, d.recipeItems, (r) => r);
+        await ins(tx, 'favorites', favorites, d.favorites, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'entries', logEntries, d.entries, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'water', waterLogs, d.water, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'body', bodyMetrics, d.body, (r) => ({ ...r, userId: uid }));
       });
       req.log.info({ counts }, 'adatimport');
       return { imported: counts };
@@ -253,16 +258,15 @@ export async function accountRoutes(app: FastifyInstance) {
     if (confirm.trim().toLowerCase() !== u.username.toLowerCase())
       throw badRequest('A megerősítéshez írd be pontosan a felhasználóneved.');
     if (u.role === 'admin') {
-      const admins = db
+      const admins = await db
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.role, 'admin'), eq(users.disabled, false)))
-        .all();
-      const others = db.select({ id: users.id }).from(users).all();
+        .where(and(eq(users.role, 'admin'), eq(users.disabled, false)));
+      const others = await db.select({ id: users.id }).from(users);
       if (admins.length === 1 && others.length > 1)
         throw conflict('Te vagy az egyetlen admin: előbb adj admin jogot valaki másnak.');
     }
-    app.destroySession(req, reply);
+    await app.destroySession(req, reply);
     await deleteUserCompletely(app, u.id); // a többi munkamenet kaszkádolva törlődik
     req.log.warn({ userId: u.id }, 'fiók törölve (saját kérésre)');
     return { ok: true };

@@ -356,7 +356,7 @@ test('admin: mentés készítése; adatexport', async () => {
   await page.goto('/admin');
   await page.getByRole('button', { name: 'Mentés most' }).click();
   await expect(page.getByText('Mentés elkészült')).toBeVisible();
-  await expect(page.getByRole('link', { name: /kaloria-.*\.db\.gz letöltése/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /kaloria-.*\.json\.gz letöltése/ }).first()).toBeVisible();
   await expect(page.getByText('Magyar termékek (Open Food Facts)')).toBeVisible();
   await expect(page.getByTestId('update-card')).toBeVisible();
   await expect(page.getByTestId('admin-foods')).toBeVisible();

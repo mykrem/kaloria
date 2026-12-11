@@ -78,27 +78,28 @@ export async function foodRoutes(app: FastifyInstance) {
 
   app.get('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    const f = app.foods.get(id, req.user!.id, isAdmin(req));
+    const f = await app.foods.get(id, req.user!.id, isAdmin(req));
     if (!f) throw notFound('Nincs ilyen élelmiszer.');
     return { food: f };
   });
 
   app.post('/api/foods', pre, async (req) => {
     const input = parse(FoodInputSchema, req.body);
-    return { food: app.foods.create(input, req.user!.id) };
+    return { food: await app.foods.create(input, req.user!.id) };
   });
 
   app.put('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
     const input = parse(FoodInputSchema, req.body);
-    const f = app.foods.update(id, input, req.user!.id, isAdmin(req));
+    const f = await app.foods.update(id, input, req.user!.id, isAdmin(req));
     if (!f) throw notFound('Nincs ilyen saját élelmiszer.');
     return { food: f };
   });
 
   app.delete('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    if (!app.foods.delete(id, req.user!.id, isAdmin(req))) throw notFound('Nincs ilyen saját élelmiszer.');
+    if (!(await app.foods.delete(id, req.user!.id, isAdmin(req))))
+      throw notFound('Nincs ilyen saját élelmiszer.');
     return { ok: true };
   });
 
@@ -109,8 +110,8 @@ export async function foodRoutes(app: FastifyInstance) {
       z.object({ defaultAmount: z.number().positive().nullish(), defaultUnit: z.string().max(20).nullish() }),
       req.body ?? {},
     );
-    if (!app.foods.get(id, req.user!.id)) throw notFound('Nincs ilyen élelmiszer.');
-    app.db
+    if (!(await app.foods.get(id, req.user!.id))) throw notFound('Nincs ilyen élelmiszer.');
+    await app.db
       .insert(favorites)
       .values({
         userId: req.user!.id,
@@ -121,17 +122,13 @@ export async function foodRoutes(app: FastifyInstance) {
       .onConflictDoUpdate({
         target: [favorites.userId, favorites.foodId],
         set: { defaultAmount: body.defaultAmount ?? null, defaultUnit: body.defaultUnit ?? null },
-      })
-      .run();
+      });
     return { favorite: true };
   });
 
   app.delete('/api/foods/:id/favorite', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    app.db
-      .delete(favorites)
-      .where(and(eq(favorites.userId, req.user!.id), eq(favorites.foodId, id)))
-      .run();
+    await app.db.delete(favorites).where(and(eq(favorites.userId, req.user!.id), eq(favorites.foodId, id)));
     return { favorite: false };
   });
 }

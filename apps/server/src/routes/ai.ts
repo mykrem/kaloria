@@ -109,7 +109,7 @@ export async function aiRoutes(app: FastifyInstance) {
   });
 
   async function maybeStore(userId: string, img: CleanImage, kind: 'photo' | 'label') {
-    const u = db.select({ s: users.storeImages }).from(users).where(eq(users.id, userId)).get();
+    const u = (await db.select({ s: users.storeImages }).from(users).where(eq(users.id, userId)))[0];
     if (!u?.s) return null; // alapértelmezés: a kép csak a memóriában létezik, elemzés után eldobjuk
     const id = crypto.randomUUID();
     const ext = img.mime === 'image/png' ? 'png' : img.mime === 'image/webp' ? 'webp' : 'jpg';
@@ -117,19 +117,19 @@ export async function aiRoutes(app: FastifyInstance) {
     await mkdir(dir, { recursive: true });
     const rel = join('images', userId, `${id}.${ext}`);
     await writeFile(resolve(app.config.DATA_DIR, rel), img.data, { mode: 0o600 });
-    db.insert(images).values({ id, userId, path: rel, kind, bytes: img.data.length }).run();
+    await db.insert(images).values({ id, userId, path: rel, kind, bytes: img.data.length });
     return id;
   }
 
   app.get('/api/ai/status', pre, async (req): Promise<AiStatus> => {
     const uid = req.user!.id;
-    const key = llm.keyFor(uid);
+    const key = await llm.keyFor(uid);
     return {
       configured: Boolean(key),
       ownKey: Boolean(key?.ownKey),
       allowUserKeys: app.settings.get('allowUserKeys'),
-      limit: llm.limitFor(uid),
-      usedToday: llm.usedToday(uid),
+      limit: await llm.limitFor(uid),
+      usedToday: await llm.usedToday(uid),
       storeImages: req.user!.storeImages,
     };
   });
@@ -189,11 +189,12 @@ export async function aiRoutes(app: FastifyInstance) {
   app.get('/api/ai/summary', pre, async (req) => {
     const { week } = parse(WeekQ, req.query);
     const ws = weekStart(week ?? addDays(todayISO(), -7));
-    const row = db
-      .select()
-      .from(aiSummaries)
-      .where(and(eq(aiSummaries.userId, req.user!.id), eq(aiSummaries.weekStart, ws)))
-      .get();
+    const row = (
+      await db
+        .select()
+        .from(aiSummaries)
+        .where(and(eq(aiSummaries.userId, req.user!.id), eq(aiSummaries.weekStart, ws)))
+    )[0];
     return {
       weekStart: ws,
       summary: row ? JSON.parse(row.content) : null,
@@ -207,17 +208,17 @@ export async function aiRoutes(app: FastifyInstance) {
     const ws = weekStart(week ?? addDays(todayISO(), -7));
     const we = addDays(ws, 6);
     // csak összesített, név nélküli adatok mennek az AI-hoz
-    const days = db
+    const days = await db
       .select({
         date: logEntries.date,
-        kcal: sql<number>`round(sum(${logEntries.kcal}))`,
-        protein: sql<number>`round(sum(${logEntries.protein}))`,
-        carbs: sql<number>`round(sum(${logEntries.carbs}))`,
-        fat: sql<number>`round(sum(${logEntries.fat}))`,
-        fiber: sql<number>`round(sum(coalesce(${logEntries.fiber},0)))`,
-        sugar: sql<number>`round(sum(coalesce(${logEntries.sugar},0)))`,
-        salt: sql<number>`round(sum(coalesce(${logEntries.salt},0)), 1)`,
-        n: sql<number>`count(*)`,
+        kcal: sql<number>`round((sum(${logEntries.kcal}))::numeric, 0)`.mapWith(Number),
+        protein: sql<number>`round((sum(${logEntries.protein}))::numeric, 0)`.mapWith(Number),
+        carbs: sql<number>`round((sum(${logEntries.carbs}))::numeric, 0)`.mapWith(Number),
+        fat: sql<number>`round((sum(${logEntries.fat}))::numeric, 0)`.mapWith(Number),
+        fiber: sql<number>`round((sum(coalesce(${logEntries.fiber},0)))::numeric, 0)`.mapWith(Number),
+        sugar: sql<number>`round((sum(coalesce(${logEntries.sugar},0)))::numeric, 0)`.mapWith(Number),
+        salt: sql<number>`round((sum(coalesce(${logEntries.salt},0)))::numeric, 1)`.mapWith(Number),
+        n: sql<number>`count(*)`.mapWith(Number),
       })
       .from(logEntries)
       .where(
@@ -228,10 +229,9 @@ export async function aiRoutes(app: FastifyInstance) {
           isNull(logEntries.deletedAt),
         ),
       )
-      .groupBy(logEntries.date)
-      .all();
+      .groupBy(logEntries.date);
     if (days.length < 2) throw badRequest('Az összefoglalóhoz legalább 2 napnyi napló kell az adott héten.');
-    const weights = db
+    const weights = await db
       .select({ date: bodyMetrics.date, kg: bodyMetrics.weightKg })
       .from(bodyMetrics)
       .where(
@@ -243,9 +243,8 @@ export async function aiRoutes(app: FastifyInstance) {
           isNull(bodyMetrics.deletedAt),
         ),
       )
-      .orderBy(bodyMetrics.date)
-      .all();
-    const goal = goalFor(db, uid, we);
+      .orderBy(bodyMetrics.date);
+    const goal = await goalFor(db, uid, we);
     const payload = { week: `${ws} – ${we}`, goal, days, weights };
     const r = await llm.call({
       kind: 'summary',
@@ -261,13 +260,13 @@ export async function aiRoutes(app: FastifyInstance) {
       maxOutputTokens: 4000,
       reasoning: 'low',
     });
-    db.insert(aiSummaries)
+    await db
+      .insert(aiSummaries)
       .values({ userId: uid, weekStart: ws, content: JSON.stringify(r.data) })
       .onConflictDoUpdate({
         target: [aiSummaries.userId, aiSummaries.weekStart],
         set: { content: JSON.stringify(r.data), createdAt: new Date() },
-      })
-      .run();
+      });
     return { weekStart: ws, summary: r.data, createdAt: Date.now() };
   });
 
@@ -280,15 +279,15 @@ export async function aiRoutes(app: FastifyInstance) {
       const t = await llm.test(key);
       if (!t.ok && /Érvénytelen/.test(t.message)) throw badRequest(t.message);
     }
-    db.update(users)
+    await db
+      .update(users)
       .set({ aiKeyEnc: key ? encryptSecret(app.config.MASTER_KEY, key) : null, updatedAt: new Date() })
-      .where(eq(users.id, req.user!.id))
-      .run();
+      .where(eq(users.id, req.user!.id));
     return { ok: true, masked: key ? maskSecret(key) : null };
   });
 
   app.get('/api/account/ai-key', pre, async (req) => {
-    const k = llm.keyFor(req.user!.id);
+    const k = await llm.keyFor(req.user!.id);
     return { hasOwnKey: Boolean(k?.ownKey), masked: k?.ownKey ? maskSecret(k.key) : null };
   });
 
@@ -300,10 +299,10 @@ export async function aiRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    db.update(users)
+    await db
+      .update(users)
       .set({ ...b, updatedAt: new Date() })
-      .where(eq(users.id, req.user!.id))
-      .run();
+      .where(eq(users.id, req.user!.id));
     return { ok: true };
   });
 }

@@ -42,6 +42,11 @@ const ConfigSchema = z
     USDA_API_KEY: z.string().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
     DATA_DIR: z.string().default('./data'),
+    /** PostgreSQL-kapcsolat; alapból beágyazott Postgres (PGlite) a DATA_DIR/pg mappában (fejlesztéshez) */
+    DATABASE_URL: z
+      .string()
+      .regex(/^(postgres(ql)?:\/\/|pglite:)/, 'postgres://… vagy pglite:… formátum kell')
+      .optional(),
     BACKUP_DIR: z.string().default('./backups'),
     BACKUP_HOUR: z.coerce.number().int().min(0).max(23).default(3),
     BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),

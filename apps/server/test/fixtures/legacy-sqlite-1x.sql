@@ -14,9 +14,9 @@ CREATE TABLE `ai_calls` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE set null
 );
---> statement-breakpoint
-CREATE INDEX `ai_calls_user_created_idx` ON `ai_calls` (`user_id`,`created_at`);--> statement-breakpoint
-CREATE INDEX `ai_calls_created_idx` ON `ai_calls` (`created_at`);--> statement-breakpoint
+;
+CREATE INDEX `ai_calls_user_created_idx` ON `ai_calls` (`user_id`,`created_at`);;
+CREATE INDEX `ai_calls_created_idx` ON `ai_calls` (`created_at`);;
 CREATE TABLE `ai_summaries` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -25,14 +25,14 @@ CREATE TABLE `ai_summaries` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE UNIQUE INDEX `ai_summaries_uq` ON `ai_summaries` (`user_id`,`week_start`);--> statement-breakpoint
+;
+CREATE UNIQUE INDEX `ai_summaries_uq` ON `ai_summaries` (`user_id`,`week_start`);;
 CREATE TABLE `app_settings` (
 	`key` text PRIMARY KEY NOT NULL,
 	`value` text NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
 );
---> statement-breakpoint
+;
 CREATE TABLE `body_metrics` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -50,8 +50,8 @@ CREATE TABLE `body_metrics` (
 	`deleted_at` integer,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `body_user_date_idx` ON `body_metrics` (`user_id`,`date`);--> statement-breakpoint
+;
+CREATE INDEX `body_user_date_idx` ON `body_metrics` (`user_id`,`date`);;
 CREATE TABLE `challenges` (
 	`id` text PRIMARY KEY NOT NULL,
 	`challenge` text NOT NULL,
@@ -60,8 +60,8 @@ CREATE TABLE `challenges` (
 	`payload` text,
 	`expires_at` integer NOT NULL
 );
---> statement-breakpoint
-CREATE INDEX `challenges_exp_idx` ON `challenges` (`expires_at`);--> statement-breakpoint
+;
+CREATE INDEX `challenges_exp_idx` ON `challenges` (`expires_at`);;
 CREATE TABLE `credentials` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -76,8 +76,8 @@ CREATE TABLE `credentials` (
 	`last_used_at` integer,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `credentials_user_idx` ON `credentials` (`user_id`);--> statement-breakpoint
+;
+CREATE INDEX `credentials_user_idx` ON `credentials` (`user_id`);;
 CREATE TABLE `favorites` (
 	`user_id` text NOT NULL,
 	`food_id` text NOT NULL,
@@ -88,7 +88,7 @@ CREATE TABLE `favorites` (
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`food_id`) REFERENCES `foods`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
+;
 CREATE TABLE `food_units` (
 	`id` text PRIMARY KEY NOT NULL,
 	`food_id` text NOT NULL,
@@ -97,8 +97,8 @@ CREATE TABLE `food_units` (
 	`grams` real NOT NULL,
 	FOREIGN KEY (`food_id`) REFERENCES `foods`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE UNIQUE INDEX `food_units_uq` ON `food_units` (`food_id`,`unit`);--> statement-breakpoint
+;
+CREATE UNIQUE INDEX `food_units_uq` ON `food_units` (`food_id`,`unit`);;
 CREATE TABLE `foods` (
 	`id` text PRIMARY KEY NOT NULL,
 	`owner_id` text,
@@ -131,11 +131,11 @@ CREATE TABLE `foods` (
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE set null
 );
---> statement-breakpoint
-CREATE INDEX `foods_barcode_idx` ON `foods` (`barcode`);--> statement-breakpoint
-CREATE INDEX `foods_name_idx` ON `foods` (`name_norm`);--> statement-breakpoint
-CREATE INDEX `foods_owner_idx` ON `foods` (`owner_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `foods_ext_uq` ON `foods` (`source`,`external_id`);--> statement-breakpoint
+;
+CREATE INDEX `foods_barcode_idx` ON `foods` (`barcode`);;
+CREATE INDEX `foods_name_idx` ON `foods` (`name_norm`);;
+CREATE INDEX `foods_owner_idx` ON `foods` (`owner_id`);;
+CREATE UNIQUE INDEX `foods_ext_uq` ON `foods` (`source`,`external_id`);;
 CREATE TABLE `goals` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -152,8 +152,8 @@ CREATE TABLE `goals` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE UNIQUE INDEX `goals_user_from_uq` ON `goals` (`user_id`,`effective_from`);--> statement-breakpoint
+;
+CREATE UNIQUE INDEX `goals_user_from_uq` ON `goals` (`user_id`,`effective_from`);;
 CREATE TABLE `images` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -163,8 +163,8 @@ CREATE TABLE `images` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `images_user_idx` ON `images` (`user_id`);--> statement-breakpoint
+;
+CREATE INDEX `images_user_idx` ON `images` (`user_id`);;
 CREATE TABLE `invites` (
 	`id` text PRIMARY KEY NOT NULL,
 	`code_hash` text NOT NULL,
@@ -177,8 +177,8 @@ CREATE TABLE `invites` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE set null
 );
---> statement-breakpoint
-CREATE UNIQUE INDEX `invites_code_hash_unique` ON `invites` (`code_hash`);--> statement-breakpoint
+;
+CREATE UNIQUE INDEX `invites_code_hash_unique` ON `invites` (`code_hash`);;
 CREATE TABLE `log_entries` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -207,9 +207,9 @@ CREATE TABLE `log_entries` (
 	FOREIGN KEY (`meal_type_id`) REFERENCES `meal_types`(`id`) ON UPDATE no action ON DELETE set null,
 	FOREIGN KEY (`food_id`) REFERENCES `foods`(`id`) ON UPDATE no action ON DELETE set null
 );
---> statement-breakpoint
-CREATE INDEX `log_user_date_idx` ON `log_entries` (`user_id`,`date`);--> statement-breakpoint
-CREATE INDEX `log_user_food_idx` ON `log_entries` (`user_id`,`food_id`);--> statement-breakpoint
+;
+CREATE INDEX `log_user_date_idx` ON `log_entries` (`user_id`,`date`);;
+CREATE INDEX `log_user_food_idx` ON `log_entries` (`user_id`,`food_id`);;
 CREATE TABLE `meal_types` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -218,8 +218,8 @@ CREATE TABLE `meal_types` (
 	`archived` integer DEFAULT false NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `meal_types_user_idx` ON `meal_types` (`user_id`);--> statement-breakpoint
+;
+CREATE INDEX `meal_types_user_idx` ON `meal_types` (`user_id`);;
 CREATE TABLE `profiles` (
 	`user_id` text PRIMARY KEY NOT NULL,
 	`sex` text,
@@ -231,7 +231,7 @@ CREATE TABLE `profiles` (
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
+;
 CREATE TABLE `recipe_items` (
 	`id` text PRIMARY KEY NOT NULL,
 	`recipe_id` text NOT NULL,
@@ -243,8 +243,8 @@ CREATE TABLE `recipe_items` (
 	FOREIGN KEY (`recipe_id`) REFERENCES `recipes`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`food_id`) REFERENCES `foods`(`id`) ON UPDATE no action ON DELETE restrict
 );
---> statement-breakpoint
-CREATE INDEX `recipe_items_recipe_idx` ON `recipe_items` (`recipe_id`);--> statement-breakpoint
+;
+CREATE INDEX `recipe_items_recipe_idx` ON `recipe_items` (`recipe_id`);;
 CREATE TABLE `recipes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -257,8 +257,8 @@ CREATE TABLE `recipes` (
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`food_id`) REFERENCES `foods`(`id`) ON UPDATE no action ON DELETE set null
 );
---> statement-breakpoint
-CREATE INDEX `recipes_user_idx` ON `recipes` (`user_id`);--> statement-breakpoint
+;
+CREATE INDEX `recipes_user_idx` ON `recipes` (`user_id`);;
 CREATE TABLE `recovery_codes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -267,9 +267,9 @@ CREATE TABLE `recovery_codes` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `recovery_user_idx` ON `recovery_codes` (`user_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `recovery_hash_uq` ON `recovery_codes` (`code_hash`);--> statement-breakpoint
+;
+CREATE INDEX `recovery_user_idx` ON `recovery_codes` (`user_id`);;
+CREATE UNIQUE INDEX `recovery_hash_uq` ON `recovery_codes` (`code_hash`);;
 CREATE TABLE `sessions` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -281,9 +281,9 @@ CREATE TABLE `sessions` (
 	`last_seen_at` integer,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
-CREATE INDEX `sessions_user_idx` ON `sessions` (`user_id`);--> statement-breakpoint
-CREATE INDEX `sessions_exp_idx` ON `sessions` (`expires_at`);--> statement-breakpoint
+;
+CREATE INDEX `sessions_user_idx` ON `sessions` (`user_id`);;
+CREATE INDEX `sessions_exp_idx` ON `sessions` (`expires_at`);;
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY NOT NULL,
 	`username` text NOT NULL,
@@ -298,9 +298,9 @@ CREATE TABLE `users` (
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
 );
---> statement-breakpoint
-CREATE UNIQUE INDEX `users_username_norm_uq` ON `users` (`username_norm`);--> statement-breakpoint
-CREATE UNIQUE INDEX `users_webauthn_uq` ON `users` (`webauthn_user_id`);--> statement-breakpoint
+;
+CREATE UNIQUE INDEX `users_username_norm_uq` ON `users` (`username_norm`);;
+CREATE UNIQUE INDEX `users_webauthn_uq` ON `users` (`webauthn_user_id`);;
 CREATE TABLE `water_logs` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
@@ -310,5 +310,17 @@ CREATE TABLE `water_logs` (
 	`deleted_at` integer,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
---> statement-breakpoint
+;
 CREATE INDEX `water_user_date_idx` ON `water_logs` (`user_id`,`date`);
+ALTER TABLE `recipes` ADD `cooked_weight` real;
+-- 1.1.0: xAI Grok → Groq. A tárolt xAI-kulcsok és -modellek a Groqnál nem érvényesek, ezért töröljük őket;
+-- az árak is a Groq-árlista alapértékeire állnak vissza.
+DELETE FROM `app_settings` WHERE `key` IN ('xaiKeyEnc', 'grokVisionModel', 'grokTextModel', 'aiPriceInput', 'aiPriceOutput');
+;
+UPDATE `users` SET `xai_key_enc` = NULL WHERE `xai_key_enc` IS NOT NULL;
+
+ALTER TABLE `foods` ADD `hu` integer DEFAULT true NOT NULL;;
+CREATE INDEX `foods_hu_idx` ON `foods` (`hu`);;
+-- meglévő külső tételek besorolása: USDA soha, OFF ha magyar nyelvű vagy 599-es (magyar) vonalkódú
+UPDATE `foods` SET `hu` = 0 WHERE `source` = 'usda' OR (`source` = 'off' AND coalesce(`lang`, '') <> 'hu' AND coalesce(`barcode`, '') NOT LIKE '599%');
+
