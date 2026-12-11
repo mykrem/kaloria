@@ -13,3 +13,14 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 - Multi-arch Docker image (arm64/amd64), `docker-compose.yml` csak 127.0.0.1-re kötve.
 - CI: lint, Prettier, típusellenőrzés, tesztek, gitleaks, shellcheck, Docker build.
 - Pre-commit titokellenőrzés (secretlint), Dependabot.
+- Jelszó nélküli belépés passkey-jel (WebAuthn): regisztráció, belépés felhasználónévvel és
+  anélkül (discoverable credential, conditional UI autofill).
+- Több passkey felhasználónként: hozzáadás, átnevezés, törlés (az utolsó nem törölhető),
+  utolsó használat ideje.
+- 10 egyszer használatos helyreállító kód (csak HMAC-lenyomat tárolva); kóddal belépve kötelező
+  új passkey, a többi session megszűnik.
+- Meghívókódok, kapcsolható regisztrációs mód (meghívó / nyitott / zárt), az első felhasználó admin.
+- Szerveroldali session (httpOnly, Secure, SameSite=Lax, `__Host-` süti), 30 napos csúszó lejárat.
+- Rate limiting és felhasználónév-felsorolás elleni védelem a hitelesítési végpontokon.
+- Admin felület: felhasználók (szerep, letiltás, törlés), meghívók, regisztrációs mód.
+- Integrációs tesztek szoftveres WebAuthn authenticatorral, Playwright E2E virtuális authenticatorral.
