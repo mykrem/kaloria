@@ -9,13 +9,19 @@ import type { Config } from './config.js';
 import { openDb, type Db } from './db/index.js';
 import { clientIp } from './lib/ip.js';
 import { healthRoutes } from './routes/health.js';
+import { adminRoutes } from './routes/admin.js';
 import { HttpError } from './lib/errors.js';
+import { SettingsStore } from './lib/settings.js';
+import { sessionPlugin } from './auth/session.js';
+import { authRoutes } from './auth/routes.js';
+import { passkeyRoutes } from './auth/passkeys.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     db: Db;
     config: Config;
     appVersion: string;
+    settings: SettingsStore;
     aiConfigured: () => boolean;
   }
 }
@@ -50,6 +56,7 @@ export async function buildApp({ config, db, logger }: BuildOptions): Promise<Fa
   app.decorate('config', config);
   app.decorate('db', db ?? openDb(resolve(config.DATA_DIR, 'kaloria.db')));
   app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
+  app.decorate('settings', new SettingsStore(app.db));
   app.decorate('aiConfigured', () => Boolean(config.XAI_API_KEY));
 
   app.addHook('onClose', async () => {
@@ -136,7 +143,11 @@ export async function buildApp({ config, db, logger }: BuildOptions): Promise<Fa
     return reply.code(500).send({ error: 'internal', message: 'Váratlan szerverhiba történt.' });
   });
 
+  await app.register(sessionPlugin);
   await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await app.register(passkeyRoutes);
+  await app.register(adminRoutes);
 
   // ------------------------------------------------------------ statikus frontend (SPA)
   const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;
