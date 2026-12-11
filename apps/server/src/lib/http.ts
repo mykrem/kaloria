@@ -14,18 +14,20 @@ export interface FetchOpts extends RequestInit {
   retries?: number;
   /** alap várakozás ms-ban az első újrapróbálás előtt */
   backoffMs?: number;
+  /** tesztekhez cserélhető fetch */
+  fetchImpl?: typeof fetch;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function fetchWithRetry(url: string, opts: FetchOpts = {}): Promise<Response> {
-  const { timeoutMs = 10_000, retries = 2, backoffMs = 400, ...init } = opts;
+  const { timeoutMs = 10_000, retries = 2, backoffMs = 400, fetchImpl = fetch, ...init } = opts;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { ...init, signal: ctrl.signal });
+      const res = await fetchImpl(url, { ...init, signal: ctrl.signal });
       if (res.status === 429 || res.status >= 500) {
         lastErr = new UpstreamError(`HTTP ${res.status}`, res.status, true);
         const ra = Number(res.headers.get('retry-after'));

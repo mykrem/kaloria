@@ -1,0 +1,129 @@
+import { z } from 'zod';
+import { and, gte, lt, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { aiCalls, users } from '../db/schema.js';
+import { encryptSecret, maskSecret } from '../lib/crypto.js';
+import { badRequest } from '../lib/errors.js';
+import { parse } from '../lib/validate.js';
+
+const ModelName = z
+  .string()
+  .trim()
+  .regex(/^[\w.:-]{2,80}$/, 'Érvénytelen modellnév')
+  .nullable();
+
+export async function adminAiRoutes(app: FastifyInstance) {
+  const pre = { preHandler: app.requireAdmin };
+  const s = app.settings;
+
+  const view = () => {
+    const k = app.grok.globalKey();
+    return {
+      configured: Boolean(k),
+      source: k?.source ?? null,
+      masked: k ? maskSecret(k.key) : null,
+      envKey: Boolean(app.config.XAI_API_KEY),
+      visionModel: app.grok.model(true),
+      textModel: app.grok.model(false),
+      visionModelOverride: s.get('grokVisionModel'),
+      textModelOverride: s.get('grokTextModel'),
+      aiDailyLimit: s.get('aiDailyLimit'),
+      aiPriceInput: s.get('aiPriceInput'),
+      aiPriceOutput: s.get('aiPriceOutput'),
+      allowUserKeys: s.get('allowUserKeys'),
+    };
+  };
+
+  app.get('/api/admin/ai', pre, async () => view());
+
+  app.put('/api/admin/ai', pre, async (req) => {
+    const b = parse(
+      z.object({
+        /** undefined = nem változik, null = törlés (vissza az env-kulcsra) */
+        key: z.string().trim().min(20).max(300).nullable().optional(),
+        visionModel: ModelName.optional(),
+        textModel: ModelName.optional(),
+        aiDailyLimit: z.number().int().min(0).max(10_000).optional(),
+        aiPriceInput: z.number().min(0).max(1000).optional(),
+        aiPriceOutput: z.number().min(0).max(1000).optional(),
+        allowUserKeys: z.boolean().optional(),
+      }),
+      req.body,
+    );
+    if (b.key !== undefined) {
+      if (b.key === null) s.delete('xaiKeyEnc');
+      else s.set('xaiKeyEnc', encryptSecret(app.config.MASTER_KEY, b.key));
+      req.log.info({ cleared: b.key === null }, 'xAI kulcs módosítva');
+    }
+    if (b.visionModel !== undefined) s.set('grokVisionModel', b.visionModel || null);
+    if (b.textModel !== undefined) s.set('grokTextModel', b.textModel || null);
+    if (b.aiDailyLimit !== undefined) s.set('aiDailyLimit', b.aiDailyLimit);
+    if (b.aiPriceInput !== undefined) s.set('aiPriceInput', b.aiPriceInput);
+    if (b.aiPriceOutput !== undefined) s.set('aiPriceOutput', b.aiPriceOutput);
+    if (b.allowUserKeys !== undefined) s.set('allowUserKeys', b.allowUserKeys);
+    return view();
+  });
+
+  /** „Kapcsolat tesztelése” – a megadott (még nem mentett) vagy a jelenlegi kulccsal. */
+  app.post(
+    '/api/admin/ai/test',
+    { ...pre, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const { key } = parse(z.object({ key: z.string().trim().min(20).max(300).optional() }), req.body ?? {});
+      const k = key ?? app.grok.globalKey()?.key;
+      if (!k) throw badRequest('Nincs beállított API-kulcs.');
+      const r = await app.grok.test(k);
+      app.db
+        .insert(aiCalls)
+        .values({ userId: req.user!.id, kind: 'test', model: '-', ok: r.ok, error: r.ok ? null : r.message })
+        .run();
+      return r;
+    },
+  );
+
+  /** Havi felhasználás felhasználónként (becsült költség USD-ben). */
+  app.get('/api/admin/ai/usage', pre, async (req) => {
+    const { month } = parse(
+      z.object({
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional(),
+      }),
+      req.query,
+    );
+    const now = new Date();
+    const [y, m] = (month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
+      .split('-')
+      .map(Number);
+    const from = new Date(y!, m! - 1, 1);
+    const to = new Date(y!, m!, 1);
+    const rows = app.db
+      .select({
+        userId: aiCalls.userId,
+        username: users.username,
+        calls: sql<number>`count(*)`,
+        failed: sql<number>`sum(case when ${aiCalls.ok} then 0 else 1 end)`,
+        inputTokens: sql<number>`sum(${aiCalls.inputTokens})`,
+        outputTokens: sql<number>`sum(${aiCalls.outputTokens})`,
+        costUsd: sql<number>`round(sum(${aiCalls.costUsd}), 4)`,
+        ownKeyCalls: sql<number>`sum(case when ${aiCalls.ownKey} then 1 else 0 end)`,
+      })
+      .from(aiCalls)
+      .leftJoin(users, sql`${users.id} = ${aiCalls.userId}`)
+      .where(and(gte(aiCalls.createdAt, from), lt(aiCalls.createdAt, to)))
+      .groupBy(aiCalls.userId)
+      .orderBy(sql`sum(${aiCalls.costUsd}) desc`)
+      .all();
+    const total = rows.reduce(
+      (t, r) => ({
+        calls: t.calls + r.calls,
+        inputTokens: t.inputTokens + (r.inputTokens ?? 0),
+        outputTokens: t.outputTokens + (r.outputTokens ?? 0),
+        costUsd: Math.round((t.costUsd + (r.costUsd ?? 0)) * 10_000) / 10_000,
+      }),
+      { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    );
+    return { month: `${y}-${String(m).padStart(2, '0')}`, users: rows, total };
+  });
+}

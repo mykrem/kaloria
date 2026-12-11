@@ -299,3 +299,23 @@ export function EmptyState({
     </div>
   );
 }
+
+export function Section({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}

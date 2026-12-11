@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router';
 import { ChefHat, ChevronRight, Fingerprint, LogOut, Scale, ShieldCheck, Target } from 'lucide-react';
 import { useMe, useSetMe } from '../../auth/useAuth';
 import { api } from '../../lib/api';
-import { Badge, Card, PageHeader } from '../../components/ui';
+import { Badge, Card, PageHeader, Section } from '../../components/ui';
+import { AiSettings } from './AiSettings';
 
 export function Row({
   to,
@@ -77,6 +78,10 @@ export function ProfilePage() {
           />
         )}
       </Card>
+
+      <Section title="AI">
+        <AiSettings />
+      </Section>
 
       <button
         className="flex w-full items-center justify-center gap-2 rounded-2xl p-3 font-medium text-red-600"

@@ -41,3 +41,16 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 - Testsúly és testméretek mozgóátlag-trenddel (Recharts, lusta betöltéssel).
 - Receptek: tápérték az összetevőkből (főzés utáni tömeggel is), adagonként naplózható.
 - iOS-en telepített PWA: a státuszsor alatti elmosott árnyék eltakarása (`#status-bar-tint`).
+- xAI Grok-integráció (Responses API, strict JSON séma + Zod-validálás): ételfotó-elemzés, tápérték-címke
+  leolvasása (vonalkóddal együtt az adatbázisba), szöveges / diktált (Web Speech API, magyar) rögzítés,
+  heti AI-összefoglaló csak összesített adatokból, magyar→angol fordítás az USDA-kereséshez.
+- Az AI-eredmények szerkeszthető javaslatok megbízhatósági jelzéssel és plauzibilitás-ellenőrzéssel.
+- Kulcskezelés: env / Docker secret, vagy admin által megadott (AES-256-GCM titkosítva), „Kapcsolat tesztelése”,
+  opcionális saját kulcs felhasználónként; a kulcs soha nem kerül a kliensre.
+- Költségkontroll: hívásnaplózás tokenekkel és becsült költséggel, felhasználónkénti napi limit, havi admin-összesítő.
+- Képek: kliensoldali kicsinyítés (1600 px, JPEG 0,8), szerveroldali típus/méret-ellenőrzés és EXIF/GPS-eltávolítás;
+  elemzés után nem tároljuk, csak ha a felhasználó bekapcsolja.
+
+### Javítva
+
+- Az offline sor (outbox) a szinkron közben érkezett tételeket is azonnal elküldi.

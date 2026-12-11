@@ -12,6 +12,7 @@ import { Placeholder } from './pages/Placeholder';
 import { SearchPage } from './pages/Search';
 import { FoodFormPage } from './pages/FoodForm';
 import { DiaryPage } from './pages/Diary';
+import { CapturePage } from './pages/Capture';
 import { AddFoodPage } from './pages/AddFood';
 import { GoalsPage } from './pages/Goals';
 import { RecipeEditPage, RecipesPage } from './pages/Recipes';
@@ -93,7 +94,7 @@ const router = createBrowserRouter([
           { path: 'receptek/:id', element: <RecipeEditPage /> },
           { path: 'elelmiszer/uj', element: <FoodFormPage /> },
           { path: 'elelmiszer/:id/szerkesztes', element: <FoodFormPage /> },
-          { path: 'rogzites', element: <Placeholder title="Rögzítés" /> },
+          { path: 'rogzites', element: <CapturePage /> },
           { path: 'statisztika', element: <Placeholder title="Statisztika" /> },
           { path: 'profil', element: <ProfilePage /> },
           { path: 'profil/passkeyek', element: <PasskeysPage /> },

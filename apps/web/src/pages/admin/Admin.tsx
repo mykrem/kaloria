@@ -4,10 +4,11 @@ import { Copy, Link2, Plus, Shield, Trash2, UserX } from 'lucide-react';
 import type { RegistrationMode } from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { date, relative } from '../../lib/format';
-import { Alert, Badge, Button, Card, Field, PageHeader, Sheet, Skeleton } from '../../components/ui';
+import { Alert, Badge, Button, Card, Field, PageHeader, Section, Sheet, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
 import { useMe } from '../../auth/useAuth';
 import { cn } from '../../lib/cn';
+import { AdminAiSection } from './AdminAi';
 
 interface Invite {
   id: string;
@@ -35,26 +36,6 @@ const MODES: { id: RegistrationMode; label: string; desc: string }[] = [
   { id: 'open', label: 'Nyitott', desc: 'Bárki regisztrálhat' },
   { id: 'closed', label: 'Zárt', desc: 'Senki nem regisztrálhat' },
 ];
-
-export function Section({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  action?: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export function AdminPage() {
   const qc = useQueryClient();
@@ -185,6 +166,10 @@ export function AdminPage() {
             </div>
           ))}
         </Card>
+      </Section>
+
+      <Section title="AI (xAI Grok)">
+        <AdminAiSection />
       </Section>
 
       <Section title="Felhasználók">

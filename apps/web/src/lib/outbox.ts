@@ -32,6 +32,8 @@ let memory: OutboxOp[] | null = null; // ha nincs IndexedDB (pl. privát mód eg
 let memSeq = 0;
 let qc: QueryClient | null = null;
 let flushing: Promise<void> | null = null;
+/** a futó szinkron alatt új művelet érkezett → utána még egy kör */
+let again = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let backoff = 2000;
 const listeners = new Set<Listener>();
@@ -139,36 +141,54 @@ async function registerBackgroundSync() {
 }
 
 export function flushOutbox(): Promise<void> {
-  if (flushing) return flushing;
+  if (flushing) {
+    again = true;
+    return flushing;
+  }
+  again = false;
   flushing = (async () => {
     if (!navigator.onLine) return;
-    const ops = (await all()).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    let ops = (await all()).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
     if (!ops.length) return;
     emit({ syncing: true });
     const invalidate: QueryKey[] = [];
-    for (const op of ops) {
-      try {
-        await api(op.path, { method: op.method, body: op.body ?? (op.method === 'DELETE' ? undefined : {}) });
-        await remove(op.seq!);
-        invalidate.push(...(op.invalidate ?? []));
-        backoff = 2000;
-      } catch (e) {
-        const err = e as ApiError;
-        if (err instanceof ApiError && (err.offline || err.status >= 500 || err.status === 429)) {
-          // átmeneti hiba – később újra
-          emit({ lastError: err.message });
-          scheduleRetry();
-          break;
+    const done = new Set<number>();
+    let stopped = false;
+    // a futás közben sorba került műveleteket is elküldjük (különben a következő eseményig ragadnának)
+    while (ops.length && !stopped) {
+      for (const op of ops) {
+        try {
+          await api(op.path, {
+            method: op.method,
+            body: op.body ?? (op.method === 'DELETE' ? undefined : {}),
+          });
+          await remove(op.seq!);
+          invalidate.push(...(op.invalidate ?? []));
+          backoff = 2000;
+        } catch (e) {
+          const err = e as ApiError;
+          if (err instanceof ApiError && (err.offline || err.status >= 500 || err.status === 429)) {
+            // átmeneti hiba – később újra
+            emit({ lastError: err.message });
+            scheduleRetry();
+            stopped = true;
+            break;
+          }
+          if (err instanceof ApiError && err.status === 401) {
+            emit({ lastError: 'Lejárt a bejelentkezés – lépj be újra a szinkronizáláshoz.' });
+            stopped = true;
+            break;
+          }
+          // végleges hiba (pl. érvénytelen adat): eldobjuk, hogy ne blokkolja a sort
+          await remove(op.seq!);
+          emit({ lastError: `Egy offline rögzített tétel nem menthető: ${err.message}` });
+          invalidate.push(...(op.invalidate ?? []));
         }
-        if (err instanceof ApiError && err.status === 401) {
-          emit({ lastError: 'Lejárt a bejelentkezés – lépj be újra a szinkronizáláshoz.' });
-          break;
-        }
-        // végleges hiba (pl. érvénytelen adat): eldobjuk, hogy ne blokkolja a sort
-        await remove(op.seq!);
-        emit({ lastError: `Egy offline rögzített tétel nem menthető: ${err.message}` });
-        invalidate.push(...(op.invalidate ?? []));
       }
+      for (const op of ops) done.add(op.seq!);
+      ops = stopped
+        ? []
+        : (await all()).filter((o) => !done.has(o.seq!)).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
     }
     const left = (await all()).length;
     emit({
@@ -180,6 +200,7 @@ export function flushOutbox(): Promise<void> {
     for (const k of invalidate) void qc?.invalidateQueries({ queryKey: k });
   })().finally(() => {
     flushing = null;
+    if (again) void flushOutbox();
   });
   return flushing;
 }

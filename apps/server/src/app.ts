@@ -19,6 +19,9 @@ import { foodRoutes, foodsPlugin } from './routes/foods.js';
 import { diaryRoutes } from './routes/diary.js';
 import { goalRoutes } from './routes/goals.js';
 import { recipeRoutes } from './routes/recipes.js';
+import { aiRoutes } from './routes/ai.js';
+import { adminAiRoutes } from './routes/admin-ai.js';
+import { Grok } from './ai/grok.js';
 import type { OpenFoodFacts } from './foods/off.js';
 import type { Usda } from './foods/usda.js';
 
@@ -30,6 +33,7 @@ declare module 'fastify' {
     settings: SettingsStore;
     overrides: Overrides;
     aiConfigured: () => boolean;
+    grok: Grok;
   }
 }
 
@@ -78,7 +82,8 @@ export async function buildApp({
   app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
   app.decorate('settings', new SettingsStore(app.db));
   app.decorate('overrides', overrides);
-  app.decorate('aiConfigured', () => Boolean(config.XAI_API_KEY));
+  app.decorate('grok', new Grok(app));
+  app.decorate('aiConfigured', () => Boolean(app.grok.globalKey()));
 
   app.addHook('onClose', async () => {
     app.db.$client.close();
@@ -183,6 +188,8 @@ export async function buildApp({
   await app.register(diaryRoutes);
   await app.register(goalRoutes);
   await app.register(recipeRoutes);
+  await app.register(aiRoutes);
+  await app.register(adminAiRoutes);
 
   // ------------------------------------------------------------ statikus frontend (SPA)
   const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;

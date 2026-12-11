@@ -6,3 +6,4 @@ export * from './food.js';
 export * from './date.js';
 export * from './goals.js';
 export * from './diary.js';
+export * from './ai.js';
