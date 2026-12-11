@@ -38,7 +38,7 @@ export function DataPage() {
     setResult(null);
     setImporting(true);
     try {
-      if (f.size > 30 * 1024 * 1024) throw new Error('A fájl túl nagy (max. 30 MB).');
+      if (f.size > 10 * 1024 * 1024) throw new Error('A fájl túl nagy (max. 10 MB).');
       let data: unknown;
       try {
         data = JSON.parse(await f.text());

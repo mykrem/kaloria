@@ -1,6 +1,6 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
-import { createBackup, pruneBackups, scheduleBackups } from './lib/backup.js';
+import { BACKUP_TAGS, createBackup, pruneBackups, scheduleBackups, type BackupTag } from './lib/backup.js';
 
 async function main() {
   let config;
@@ -16,9 +16,10 @@ async function main() {
 
   const app = await buildApp({ config });
 
-  // `node dist/server.js backup [update]` – egyszeri mentés (backup.sh / update.sh használja)
+  // `node dist/server.js backup [update|restore]` – egyszeri mentés (backup.sh / update.sh / restore.sh)
   if (process.argv[2] === 'backup') {
-    const b = await createBackup(app, process.argv[3] === 'update' ? 'update' : 'manual');
+    const arg = process.argv[3] as BackupTag | undefined;
+    const b = await createBackup(app, arg && BACKUP_TAGS.includes(arg) ? arg : 'manual');
     await pruneBackups(app);
     console.log(b.name);
     await app.close();

@@ -9,7 +9,10 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 
-export const BACKUP_RE = /^kaloria-\d{4}-\d{2}-\d{2}-\d{4}(-[a-z]+)?\.db\.gz$/;
+export const BACKUP_TAGS = ['manual', 'update', 'restore'] as const;
+export type BackupTag = (typeof BACKUP_TAGS)[number];
+
+export const BACKUP_RE = /^kaloria-\d{4}-\d{2}-\d{2}-\d{4}(\d{2})?(-[a-z]+)?\.db\.gz$/;
 
 export interface BackupInfo {
   name: string;
@@ -19,9 +22,9 @@ export interface BackupInfo {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (d = new Date()) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 
-export async function createBackup(app: FastifyInstance, tag?: 'manual' | 'update'): Promise<BackupInfo> {
+export async function createBackup(app: FastifyInstance, tag?: BackupTag): Promise<BackupInfo> {
   const dir = resolve(app.config.BACKUP_DIR);
   await mkdir(dir, { recursive: true });
   const name = `kaloria-${stamp()}${tag ? `-${tag}` : ''}.db.gz`;

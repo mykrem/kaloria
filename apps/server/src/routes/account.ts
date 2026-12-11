@@ -201,7 +201,7 @@ export async function accountRoutes(app: FastifyInstance) {
    */
   app.post(
     '/api/account/import',
-    { ...pre, bodyLimit: 30 * 1024 * 1024, config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    { ...pre, bodyLimit: 10 * 1024 * 1024, config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
     async (req) => {
       const d = parse(ExportSchema, req.body);
       const uid = req.user!.id;

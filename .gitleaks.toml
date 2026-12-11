@@ -1,0 +1,12 @@
+# Gitleaks: az alapszabályok + szűk kivétel a tesztekben használt HAMIS xAI-kulcsokra.
+# Valódi kulcs soha nem kerülhet a repóba (lásd SECURITY.md).
+title = "kaloria"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Teszt-fixture: hamis xAI-kulcsok (xai-<szerep>-…kulcs…) csak a tesztekben"
+paths = ['''(^|/)apps/server/test/''', '''(^|/)e2e/''']
+regexes = ['''xai-(env|sajat|admin|e2e)-[a-z-]*kulcs[-0-9a-z]*''']
+condition = "AND"

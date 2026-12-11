@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -77,7 +77,9 @@ export async function buildApp({
         }),
       },
     },
-    disableRequestLogging: config.LOG_LEVEL !== 'debug' && config.LOG_LEVEL !== 'trace',
+    logController: new LogController({
+      disableRequestLogging: config.LOG_LEVEL !== 'debug' && config.LOG_LEVEL !== 'trace',
+    }),
   });
 
   app.decorate('config', config);
@@ -110,7 +112,8 @@ export async function buildApp({
           'https://static.openfoodfacts.org',
         ],
         fontSrc: ["'self'", 'data:'],
-        connectSrc: ["'self'"],
+        // a service worker a termékképeket fetch()-csel gyorsítótárazza → connect-src is kell
+        connectSrc: ["'self'", 'https://images.openfoodfacts.org', 'https://static.openfoodfacts.org'],
         mediaSrc: ["'self'", 'blob:'],
         workerSrc: ["'self'", 'blob:'],
         manifestSrc: ["'self'"],
