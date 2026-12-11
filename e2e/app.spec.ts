@@ -334,6 +334,8 @@ test('admin: mentés készítése; adatexport', async () => {
   await expect(page.getByText('Mentés elkészült')).toBeVisible();
   await expect(page.getByRole('link', { name: /kaloria-.*\.db\.gz letöltése/ }).first()).toBeVisible();
   await expect(page.getByText('Magyar termékek (Open Food Facts)')).toBeVisible();
+  await expect(page.getByTestId('update-card')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ellenőrzés most' })).toBeVisible();
   await expect(page.getByRole('button', { name: /5\s?000 termék/ })).toBeVisible();
 
   const csv = await page.request.get('/api/account/export?format=csv');

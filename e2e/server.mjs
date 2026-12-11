@@ -105,6 +105,7 @@ process.env.GROQ_API_KEY = 'gsk_e2e_mock_kulcs_0123456789';
 process.env.GROQ_BASE_URL = `http://127.0.0.1:${mock.address().port}/openai/v1`;
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'kaloria-e2e-'));
+process.env.UPDATE_DIR = join(process.env.DATA_DIR, 'control');
 process.env.BACKUP_DIR = join(process.env.DATA_DIR, 'backups');
 process.env.MIGRATIONS_DIR = 'apps/server/drizzle';
 const child = spawn(process.execPath, ['apps/server/dist/server.js'], { stdio: 'inherit', env: process.env });

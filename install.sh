@@ -7,6 +7,7 @@
 # Nem interaktív mód:  ... | bash -s -- --non-interactive
 #   Környezeti változók: KALORIA_DOMAIN, KALORIA_PORT, GROQ_API_KEY, USDA_API_KEY, KALORIA_DIR,
 #   KALORIA_REF (git ág/címke, alapból main), KALORIA_CLOUDFLARED=igen|nem, KALORIA_BACKUP_TIMER=igen|nem,
+#   KALORIA_UPDATE_AGENT=igen|nem (frissítés az admin felületről),
 #   KALORIA_INSTALL_DOCKER=igen|nem
 set -euo pipefail
 
@@ -266,6 +267,48 @@ UNIT
     $SUDO systemctl enable --now kaloria-backup.timer >/dev/null
     ok "kaloria-backup.timer engedélyezve"
   fi
+fi
+
+# --------------------------------------------------------------- frissítő ügynök
+title "Frissítés az admin felületről"
+want="${KALORIA_UPDATE_AGENT:-}"
+if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ] && [ -d /run/systemd/system ]; then
+  if [ "$want" = igen ] || { [ -z "$want" ] && confirm "Engedélyezed, hogy az admin felületről egy kattintással frissíthess (systemd-ügynök)?" i; }; then
+    $SUDO tee /etc/systemd/system/kaloria-update.service >/dev/null <<UNIT
+[Unit]
+Description=Kalória frissítés (az admin felület kérésére)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=KALORIA_DIR=$KALORIA_DIR NON_INTERACTIVE=1 NO_COLOR=1
+ExecStart=$KALORIA_DIR/scripts/update.sh --from-request
+TimeoutStartSec=30min
+UNIT
+    $SUDO tee /etc/systemd/system/kaloria-update.path >/dev/null <<UNIT
+[Unit]
+Description=Kalória frissítési kérés figyelése
+
+[Path]
+PathExists=$KALORIA_DIR/control/inbox/request.json
+
+[Install]
+WantedBy=paths.target
+UNIT
+    $SUDO systemctl daemon-reload
+    $SUDO systemctl enable --now kaloria-update.path >/dev/null
+    printf '{"installed":true,"type":"systemd","installedAt":"%s"}\n' "$(date -Iseconds)" |
+      $SUDO tee "$KALORIA_DIR/control/agent.json" >/dev/null
+    $SUDO chmod 644 "$KALORIA_DIR/control/agent.json"
+    ok "Frissítő ügynök engedélyezve (kaloria-update.path)"
+  else
+    $SUDO systemctl disable --now kaloria-update.path >/dev/null 2>&1 || true
+    $SUDO rm -f "$KALORIA_DIR/control/agent.json"
+    info "Kihagyva – frissítés kézzel: sudo $KALORIA_DIR/scripts/update.sh"
+  fi
+else
+  warn "Nincs systemd – az admin felületről nem indítható frissítés. Kézzel: sudo $KALORIA_DIR/scripts/update.sh"
 fi
 
 title "✅ Kész!"

@@ -11,6 +11,7 @@ import { cn } from '../../lib/cn';
 import { AdminAiSection } from './AdminAi';
 import { AdminSystemSection } from './AdminSystem';
 import { AdminFoodDataSection } from './AdminFoodData';
+import { AdminUpdateSection } from './AdminUpdate';
 
 interface Invite {
   id: string;
@@ -168,6 +169,10 @@ export function AdminPage() {
             </div>
           ))}
         </Card>
+      </Section>
+
+      <Section title="Frissítés">
+        <AdminUpdateSection />
       </Section>
 
       <Section title="Rendszer és mentések">

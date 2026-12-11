@@ -102,8 +102,15 @@ require_install() {
 
 ensure_owner() {
   # a konténer a "node" felhasználóval (uid 1000) fut
-  $SUDO mkdir -p "$KALORIA_DIR/data" "$KALORIA_DIR/backups"
+  $SUDO mkdir -p "$KALORIA_DIR/data" "$KALORIA_DIR/backups" "$KALORIA_DIR/control"
   $SUDO chown -R 1000:1000 "$KALORIA_DIR/data" "$KALORIA_DIR/backups"
+  # control: az állapotot/naplót a root írja (az app csak olvassa); a kérést az app a control/inbox-ba írja.
+  # Így a konténer nem tud symlinket tenni a root által írt fájlok helyére.
+  $SUDO mkdir -p "$KALORIA_DIR/control/inbox"
+  $SUDO chown root:root "$KALORIA_DIR/control" 2>/dev/null || true
+  $SUDO chmod 755 "$KALORIA_DIR/control"
+  $SUDO chown 1000:1000 "$KALORIA_DIR/control/inbox"
+  $SUDO chmod 755 "$KALORIA_DIR/control/inbox"
 }
 
 # ---------------------------------------------------------------- cloudflared

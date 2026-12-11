@@ -5,6 +5,27 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Hozzáadva
+
+- **Frissítés az admin felületről:** az Admin → Frissítés kártya a GitHub-kiadások alapján jelzi az új verziót
+  a változásokkal, és egy kattintással frissít. A hoston futó systemd-ügynök (`kaloria-update.path`)
+  futtatja az `update.sh`-t; az állapot és a napló élőben látszik, a végén az oldal az új verzióval töltődik újra.
+  A konténer továbbra sem fér hozzá a Dockerhez: csak egy kérésfájlt ír a `control/inbox` mappába, amelyből
+  a hoston futó szkript kizárólag az ellenőrzött verziószámot veszi át (symlinket nem követ).
+- Az `update.sh` a kiadás `docker-compose.yml`-jét és szkriptjeit is frissíti (hiba esetén visszaállítja),
+  az állapotot `control/status.json`-ba, a naplót `control/update.log`-ba írja.
+
+### Módosítva
+
+- A `docker-compose.yml` új kötete: `./control:/control` (frissítési kérés és állapot).
+
+### Megjegyzés
+
+- Meglévő telepítésnél az admin felületről frissítéshez egyszer futtasd újra az `install.sh`-t (vagy az
+  `update.sh`-t), hogy az ügynök és az új compose-beállítás felkerüljön.
+
 ## [1.2.0] - 2026-12-11
 
 ### Hozzáadva
@@ -123,7 +144,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/mykrem/kaloria/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/mykrem/kaloria/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/mykrem/kaloria/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mykrem/kaloria/releases/tag/v1.0.0

@@ -22,6 +22,12 @@ confirm "Biztosan leállítod és eltávolítod a Kalóriát?" n || [ "$NON_INTE
 info "Konténer leállítása…"
 compose down --remove-orphans || true
 
+if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/kaloria-update.path ]; then
+  $SUDO systemctl disable --now kaloria-update.path >/dev/null 2>&1 || true
+  $SUDO rm -f /etc/systemd/system/kaloria-update.path /etc/systemd/system/kaloria-update.service "$KALORIA_DIR/control/agent.json"
+  $SUDO systemctl daemon-reload
+  ok "Frissítő ügynök eltávolítva"
+fi
 if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/kaloria-backup.timer ]; then
   $SUDO systemctl disable --now kaloria-backup.timer >/dev/null 2>&1 || true
   $SUDO rm -f /etc/systemd/system/kaloria-backup.timer /etc/systemd/system/kaloria-backup.service

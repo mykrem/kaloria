@@ -71,6 +71,13 @@ admin felületen is megadható, a „Kapcsolat tesztelése” gombbal ellenőriz
 | `sudo /opt/kaloria/scripts/uninstall.sh [--purge]`  | Eltávolítás; az adatok alapból megmaradnak                    |
 | `cd /opt/kaloria && sudo docker compose logs -f`    | Napló                                                         |
 
+**Frissítés az admin felületről:** az Admin → Frissítés kártya a GitHub-kiadások alapján jelzi az új verziót
+(a változásokkal), és a „Frissítés most” gombbal indítható. A konténer biztonsági okból nem fér hozzá a
+Dockerhez: a gomb csak egy kérésfájlt ír a `/opt/kaloria/control/inbox` mappába, amit a hoston futó
+`kaloria-update.path` systemd-egység észlel, és lefuttatja az `update.sh`-t (mentés, a kiadás
+`docker-compose.yml`-je és szkriptjei, új image, health-ellenőrzés, hiba esetén visszaállás). Az állapot és a
+napló élőben látszik a felületen. Az ügynököt az `install.sh` telepíti (újrafuttatva meglévő telepítéshez is).
+
 A mentések helye: `/opt/kaloria/backups` (`kaloria-ÉÉÉÉ-HH-NN-óóppmm.db.gz`). Az app naponta magától ment
 (`BACKUP_HOUR`, alapból 3:00), és 14 napig őrzi meg őket (`BACKUP_RETENTION_DAYS`).
 

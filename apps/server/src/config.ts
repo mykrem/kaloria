@@ -49,6 +49,13 @@ const ConfigSchema = z
     /** külső élelmiszer-adatbázisok (OFF) – teszteléshez kikapcsolható */
     EXTERNAL_LOOKUPS: z.enum(['true', 'false']).default('true'),
     OFF_USER_AGENT: z.string().default('Kaloria/1.0 (self-hosted; https://github.com/mykrem/kaloria)'),
+    /** a kiadások forrása (GitHub Releases) az admin frissítés-ellenőrzéshez */
+    GITHUB_REPO: z
+      .string()
+      .regex(/^[\w.-]+\/[\w.-]+$/, 'GITHUB_REPO formátuma: tulajdonos/repó')
+      .default('mykrem/kaloria'),
+    /** a hoston futó frissítő ügynökkel megosztott mappa (kérés, állapot, napló) */
+    UPDATE_DIR: z.string().default('./control'),
   })
   .superRefine((c, ctx) => {
     const origin = new URL(c.ORIGIN);

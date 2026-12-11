@@ -13,11 +13,14 @@ services:
       PORT: '8090'
       DATA_DIR: /data
       BACKUP_DIR: /backups
+      UPDATE_DIR: /control
     ports:
       - '127.0.0.1:${APP_PORT:-8090}:8090'
     volumes:
       - ./data:/data
       - ./backups:/backups
+      # frissítési kérés/állapot a hoston futó frissítő ügynökkel (lásd scripts/update.sh)
+      - ./control:/control
     read_only: true
     tmpfs:
       - /tmp:size=64m
