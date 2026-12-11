@@ -493,9 +493,11 @@ function MealResult({
                   onChange={(e) => update(it.key, { name: e.target.value })}
                   className="min-w-0 flex-1 bg-transparent font-medium outline-none focus:underline"
                 />
-                <span className="shrink-0 font-semibold tabular-nums">{num(it.kcal)}</span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {num(it.kcal)} <span className="text-sm font-normal text-muted">kcal</span>
+                </span>
               </div>
-              <div className="flex items-center gap-2 pl-8 text-sm">
+              <div className="flex flex-wrap items-center gap-2 pl-8 text-sm">
                 <input
                   aria-label={`${it.name} tömege grammban`}
                   inputMode="decimal"
@@ -504,12 +506,10 @@ function MealResult({
                   className="h-9 w-20 rounded-xl border border-line bg-card px-2 text-right tabular-nums"
                 />
                 <span className="text-muted">g</span>
-                <span className="flex-1 truncate text-muted tabular-nums">
-                  F {num(it.protein)} · Sz {num(it.carbs)} · Zs {num(it.fat)}
-                </span>
                 <span className="w-14 shrink-0">
                   <ConfidenceMeter value={it.confidence} />
                 </span>
+                <MacroLine n={it} kcal={false} className="basis-full text-xs" />
               </div>
               {it.note && <p className="pl-8 text-xs text-muted">{it.note}</p>}
             </li>

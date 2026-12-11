@@ -180,7 +180,7 @@ export function PwaBanners() {
           <p className="text-center text-xs text-muted">Jelenlegi verzió: {pwa.version}</p>
         </div>
       </Sheet>
-      <div className="pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-50 flex flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--safe-top)+0.5rem)] z-[2100] flex flex-col items-center gap-2 px-4">
         {pwa.needRefresh && !pwa.showUpdate && (
           <button
             onClick={() => void pwa.update()}

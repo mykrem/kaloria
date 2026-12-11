@@ -260,17 +260,26 @@ export function Sheet({
   );
 }
 
+/** Görgetéskor is a képernyő tetején maradó sáv (a státuszsor alatt). */
+export const STICKY_TOP =
+  'sticky top-[var(--safe-top)] z-30 -mx-4 bg-surface/90 px-4 backdrop-blur-xl supports-[backdrop-filter]:bg-surface/75';
+
 export function PageHeader({
   title,
   subtitle,
   action,
+  sticky = true,
 }: {
   title: string;
   subtitle?: ReactNode;
   action?: ReactNode;
+  /** alapból rögzített; ha a szülő maga rögzíti (pl. keresősávval együtt), false */
+  sticky?: boolean;
 }) {
   return (
-    <header className="flex items-end justify-between gap-3 px-1 pb-4 pt-2">
+    <header
+      className={cn('flex items-end justify-between gap-3 pb-3 pt-3', sticky ? `${STICKY_TOP} px-5` : 'px-1')}
+    >
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}

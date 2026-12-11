@@ -59,16 +59,26 @@ export function ConfidenceMeter({ value }: { value: number }) {
   );
 }
 
-/** Kompakt makrósor: 250 kcal · F 9 · Sz 45 · Zs 3 */
-export function MacroLine({ n, className }: { n: Nutrients; className?: string }) {
+const MACRO_COLORS = { protein: 'text-protein', carbs: 'text-carbs', fat: 'text-fat' } as const;
+
+/** Makrósor teljes nevekkel: 250 kcal  Fehérje 9 g  Szénhidrát 45 g  Zsír 3 g (szükség esetén tördelve) */
+export function MacroLine({
+  n,
+  className,
+  kcal = true,
+}: {
+  n: Nutrients;
+  className?: string;
+  kcal?: boolean;
+}) {
   return (
-    <span className={cn('tabular-nums', className)}>
-      <strong className="font-semibold text-ink">{num(n.kcal)} kcal</strong>
-      <span className="text-muted">
-        {' '}
-        · <span className="text-protein">F</span> {num(n.protein, 1)} · <span className="text-carbs">Sz</span>{' '}
-        {num(n.carbs, 1)} · <span className="text-fat">Zs</span> {num(n.fat, 1)}
-      </span>
+    <span className={cn('inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 tabular-nums', className)}>
+      {kcal && <strong className="whitespace-nowrap font-semibold text-ink">{num(n.kcal)} kcal</strong>}
+      {(['protein', 'carbs', 'fat'] as const).map((k) => (
+        <span key={k} className="whitespace-nowrap text-muted">
+          <span className={MACRO_COLORS[k]}>{NUTRIENT_LABELS[k].label}</span> {num(n[k], 1)} g
+        </span>
+      ))}
     </span>
   );
 }

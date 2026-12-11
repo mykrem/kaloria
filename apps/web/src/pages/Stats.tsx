@@ -172,13 +172,13 @@ export default function StatsPage() {
             {table ? (
               <div className="max-h-80 overflow-auto">
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-card text-left text-xs text-muted">
+                  <thead className="sticky top-0 bg-card text-left text-[11px] leading-tight text-muted">
                     <tr>
                       <th className="py-1 font-medium">Nap</th>
-                      <th className="py-1 text-right font-medium">kcal</th>
-                      <th className="py-1 text-right font-medium">F</th>
-                      <th className="py-1 text-right font-medium">Sz</th>
-                      <th className="py-1 text-right font-medium">Zs</th>
+                      <th className="py-1 text-right font-medium">Energia (kcal)</th>
+                      <th className="py-1 text-right font-medium">Fehérje (g)</th>
+                      <th className="py-1 text-right font-medium">Szénhidrát (g)</th>
+                      <th className="py-1 text-right font-medium">Zsír (g)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line tabular-nums">

@@ -25,9 +25,9 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { date as fmtDate, num } from '../lib/format';
 import { dayKey, useAddWater, useDay, useDeleteEntry, useRemoveWater, useSaveEntry } from '../lib/diary';
-import { Button, Card, Sheet, Skeleton } from '../components/ui';
+import { Button, Card, Sheet, Skeleton, STICKY_TOP } from '../components/ui';
 import { CalorieRing, MacroBar } from '../components/charts';
-import { AmountPicker, MacroLine, SourceBadge, useScaled } from '../components/food';
+import { AmountPicker, MacroLine, NutrientTable, SourceBadge, useScaled } from '../components/food';
 import { useToast } from '../components/toast';
 import { cn } from '../lib/cn';
 
@@ -80,7 +80,7 @@ export function DiaryPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-center justify-between gap-2 pt-1">
+      <header className={cn(STICKY_TOP, 'flex items-center justify-between gap-2 py-2')}>
         <button
           className="rounded-full p-2.5 hover:bg-black/5 dark:hover:bg-white/10"
           aria-label="Előző nap"
@@ -123,11 +123,11 @@ export function DiaryPage() {
           <div className="flex-1 space-y-3">
             <div className="flex justify-between text-sm">
               <div>
-                <p className="text-muted">Bevitel</p>
+                <p className="text-muted">Bevitel (kcal)</p>
                 <p className="text-lg font-semibold tabular-nums">{num(d?.totals.kcal ?? 0)}</p>
               </div>
               <div className="text-right">
-                <p className="text-muted">Cél</p>
+                <p className="text-muted">Cél (kcal)</p>
                 <p className="text-lg font-semibold tabular-nums">{goal ? num(goal.kcal) : '–'}</p>
               </div>
             </div>
@@ -154,7 +154,7 @@ export function DiaryPage() {
             ] as const
           ).map(([label, v, g, unit]) => (
             <div key={label} className="min-w-0">
-              <dt className="truncate text-xs text-muted">{label}</dt>
+              <dt className="text-[11px] leading-tight text-muted">{label}</dt>
               <dd className="text-sm font-semibold tabular-nums">
                 {num(v ?? 0, 1)}
                 {g ? <span className="font-normal text-muted"> / {num(g)}</span> : null} {unit}
@@ -332,7 +332,9 @@ function MealSection({
                     {(e.source === 'ai' || e.source === 'label') && <SourceBadge source={e.source} />}
                   </p>
                 </div>
-                <span className="shrink-0 font-semibold tabular-nums">{num(e.kcal)}</span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {num(e.kcal)} <span className="text-sm font-normal text-muted">kcal</span>
+                </span>
               </button>
             </li>
           ))}
@@ -470,6 +472,14 @@ function EditEntrySheet({
           {preview && (
             <div className="rounded-2xl bg-surface p-3 text-sm">
               <MacroLine n={preview} />
+              <details className="mt-2" data-testid="entry-nutrients">
+                <summary className="cursor-pointer text-sm font-medium text-brand-700 dark:text-brand-300">
+                  Részletes tápérték
+                </summary>
+                <div className="mt-2">
+                  <NutrientTable n={preview} title="Ebben az adagban" />
+                </div>
+              </details>
             </div>
           )}
           <fieldset>

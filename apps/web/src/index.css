@@ -38,10 +38,27 @@
   }
 }
 
+/* A felső biztonsági sáv: iOS PWA-ban (álló) legalább a 16 px-es státuszsor-takaró magassága.
+   Az értesítések és a rögzített fejléc ez alá kerülnek, így semmit nem takar ki. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+@media (display-mode: standalone) and (orientation: portrait) {
+  .is-ios {
+    --safe-top: max(16px, env(safe-area-inset-top));
+  }
+}
+
 html,
 body,
 #root {
   min-height: 100%;
+}
+html {
+  /* dupla koppintásos nagyítás tiltása (a csípéses nagyítást a viewport és a main.tsx tiltja) */
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body {
   @apply bg-surface text-ink antialiased;

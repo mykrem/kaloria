@@ -192,6 +192,21 @@ test('napló: étel hozzáadása keresésből, víz', async () => {
   const water = await page.getByText('Víz', { exact: true }).boundingBox();
   const breakfast = await page.getByRole('button', { name: 'Hozzáadás: Reggeli' }).boundingBox();
   expect(water!.y).toBeLessThan(breakfast!.y);
+  // görgetéskor a dátumsor a képernyő tetején marad
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(200);
+  const head = await page.getByRole('button', { name: 'Ugrás a mai napra' }).boundingBox();
+  expect(head!.y).toBeGreaterThanOrEqual(0);
+  expect(head!.y).toBeLessThan(40);
+  // nagyítás tiltva
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /user-scalable=no/);
+  // a bejegyzés részletes tápértéke kattintásra teljesen kiírva
+  await page.getByRole('button', { name: /Túrós csusza/ }).click();
+  await page.getByText('Részletes tápérték').click();
+  await expect(page.getByTestId('entry-nutrients').getByText('ebből telített')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('entry-nutrients')).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.evaluate(() => window.scrollTo(0, 0));
   await snap(page, '07-naplo');
 });

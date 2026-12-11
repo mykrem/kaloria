@@ -6,7 +6,7 @@ import { Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 
 import { SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { num } from '../lib/format';
-import { Alert, Button, Card, EmptyState, PageHeader, Skeleton } from '../components/ui';
+import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, STICKY_TOP } from '../components/ui';
 import { MacroLine, SourceBadge } from '../components/food';
 import { FoodSheet, type AddPayload } from '../components/FoodSheet';
 import { BarcodeScanner } from '../components/BarcodeScanner';
@@ -34,10 +34,10 @@ export function FoodRow({ f, onClick }: { f: FoodDto; onClick: () => void }) {
             {f.brand && <span className="truncate">{f.brand}</span>}
             <SourceBadge source={f.source} confidence={f.confidence} />
           </p>
+          <MacroLine n={f} kcal={false} className="mt-0.5 text-xs" />
         </div>
         <div className="shrink-0 text-right text-sm">
-          <MacroLine n={f} className="hidden sm:inline" />
-          <span className="sm:hidden">
+          <span>
             <strong className="font-semibold">{num(f.kcal)}</strong>
             <span className="text-muted"> kcal</span>
           </span>
@@ -145,10 +145,11 @@ export function SearchPage({
 
   return (
     <div className="space-y-4">
-      <PageHeader title={title} subtitle={subtitle} />
+      {/* itt a keresősáv a rögzített felső sor */}
+      <PageHeader title={title} subtitle={subtitle} sticky={false} />
       {header}
 
-      <div className="sticky top-0 z-10 -mx-4 bg-surface/90 px-4 pb-2 pt-1 backdrop-blur">
+      <div className={cn(STICKY_TOP, 'pb-2 pt-2')}>
         <div className="flex gap-2">
           <label className="relative flex-1">
             <span className="sr-only">Étel vagy termék keresése</span>

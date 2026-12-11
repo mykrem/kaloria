@@ -5,6 +5,20 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
+### Javítva
+
+- iPhone PWA: az értesítések (és a frissítési sáv) a státuszsor alá kerülnek, nem lóg ki a felső harmaduk.
+
+### Módosítva
+
+- A nagyítás tiltva (csípés és dupla koppintás is), az app natív alkalmazásként viselkedik.
+- Görgetéskor a felső sor a helyén marad: a napló dátumsora, az oldalcímek és a keresősáv.
+- A tápértékek mindenhol teljes névvel (Fehérje, Szénhidrát, Zsír, mértékegységgel) jelennek meg: keresési
+  találatok, AI-elemzés tételei, statisztika-táblázat, napló. A napló bejegyzéseinél a „Részletes tápérték”
+  kattintásra az összes értéket mutatja (cukor, telített zsír, rost, só is).
+
 ## [1.3.0] - 2026-12-11
 
 ### Hozzáadva
@@ -144,7 +158,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/mykrem/kaloria/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/mykrem/kaloria/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/mykrem/kaloria/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/mykrem/kaloria/compare/v1.0.0...v1.1.0

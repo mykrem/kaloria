@@ -16,7 +16,7 @@ export function AppShell() {
   return (
     <div className="mx-auto min-h-dvh max-w-2xl">
       <PwaBanners />
-      <main className="px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <main className="px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[var(--safe-top)]">
         <Outlet />
       </main>
       <nav

@@ -15,6 +15,19 @@ if (
   document.documentElement.classList.add('is-ios');
 }
 
+// Nagyítás tiltása: az iOS Safari a viewport user-scalable=no-t figyelmen kívül hagyja, ezért a csípés
+// (gesture*) és a kétujjas mozdulat nagyítását itt akadályozzuk meg. A dupla koppintást a CSS tiltja.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     // offlineFirst: offline is elküldjük a kérést – a service worker gyorsítótárból válaszol
