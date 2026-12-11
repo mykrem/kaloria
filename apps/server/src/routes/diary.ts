@@ -288,9 +288,10 @@ export async function diaryRoutes(app: FastifyInstance) {
     return { copied: src.length, day: dayDto(db, uid, body.to) };
   });
 
-  /** Legutóbb használt ételek (gyors hozzáadáshoz), az utolsó mennyiséggel. */
+  /** Legutóbb (vagy ?sort=top: leggyakrabban) használt ételek gyors hozzáadáshoz, az utolsó mennyiséggel. */
   app.get('/api/log/recent', pre, async (req) => {
     const uid = req.user!.id;
+    const { sort } = parse(z.object({ sort: z.enum(['recent', 'top']).default('recent') }), req.query ?? {});
     const rows = db
       .select({
         foodId: logEntries.foodId,
@@ -300,7 +301,7 @@ export async function diaryRoutes(app: FastifyInstance) {
       .from(logEntries)
       .where(and(eq(logEntries.userId, uid), sql`${logEntries.foodId} is not null`))
       .groupBy(logEntries.foodId)
-      .orderBy(desc(sql`last`))
+      .orderBy(...(sort === 'top' ? [desc(sql`uses`), desc(sql`last`)] : [desc(sql`last`)]))
       .limit(25)
       .all();
     const ids = rows.map((r) => r.foodId!);

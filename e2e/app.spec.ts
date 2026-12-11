@@ -107,6 +107,11 @@ test('kézi felvitel, majd keresés ékezet nélkül', async () => {
   await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('hu-filter').click();
   await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'false');
+  // üres keresőnél a top ételek és az adatbázisba felvétel
+  await page.getByRole('searchbox').fill('');
+  await expect(page.getByRole('tab', { name: 'Top ételeim' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('link', { name: 'Begépelés' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Címke beolvasása' })).toBeVisible();
 });
 
 test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () => {
@@ -138,6 +143,7 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
           imageUrl: null,
           units: [],
           mine: false,
+          shared: true,
           favorite: false,
         },
       },
@@ -152,6 +158,9 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
   await expect(dlg).toBeVisible();
   await expect(dlg.getByText('OFF')).toBeVisible();
   await expect(dlg.getByText('Allergének:')).toBeVisible();
+  // a vonalkód képe és száma megnyitáskor látszik
+  await expect(dlg.getByTestId('barcode-view')).toContainText('4006381333931');
+  await expect(dlg.getByRole('img', { name: 'Vonalkód: 4006381333931' })).toBeVisible();
   await snap(page, '05-vonalkod-talalat');
   await page.unroute('**/api/foods/barcode/**');
 });
@@ -274,7 +283,7 @@ function testPng(w = 64, h = 48) {
 test('ételfotó elemzése (mock Groq), szerkesztés, naplóba vétel', async () => {
   const { page } = s;
   await page.goto('/');
-  await nav().getByRole('button', { name: 'Étel rögzítése kamerával' }).click();
+  await nav().getByRole('button', { name: 'Étel rögzítése AI-jal' }).click();
   await expect(page.getByRole('heading', { name: 'AI-rögzítés' })).toBeVisible();
   await expect(page.getByText(/Ma még \d+ elemzés/)).toBeVisible();
   await page
@@ -350,6 +359,8 @@ test('admin: mentés készítése; adatexport', async () => {
   await expect(page.getByRole('link', { name: /kaloria-.*\.db\.gz letöltése/ }).first()).toBeVisible();
   await expect(page.getByText('Magyar termékek (Open Food Facts)')).toBeVisible();
   await expect(page.getByTestId('update-card')).toBeVisible();
+  await expect(page.getByTestId('admin-foods')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Felhasználói tételek' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ellenőrzés most' })).toBeVisible();
   await expect(page.getByRole('button', { name: /5\s?000 termék/ })).toBeVisible();
 

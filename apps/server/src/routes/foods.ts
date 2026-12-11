@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import fp from 'fastify-plugin';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { BarcodeSchema, FoodInputSchema, validGtin } from '@kaloria/shared';
 import { favorites } from '../db/schema.js';
 import { FoodService } from '../foods/service.js';
@@ -42,6 +42,8 @@ export const foodsPlugin = fp(async (app: FastifyInstance) => {
   app.addHook('onClose', async () => app.offImport.cancel());
 });
 
+const isAdmin = (req: FastifyRequest) => req.user!.role === 'admin' && !req.user!.recovery;
+
 export async function foodRoutes(app: FastifyInstance) {
   const pre = { preHandler: app.requireUser };
 
@@ -76,7 +78,7 @@ export async function foodRoutes(app: FastifyInstance) {
 
   app.get('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    const f = app.foods.get(id, req.user!.id);
+    const f = app.foods.get(id, req.user!.id, isAdmin(req));
     if (!f) throw notFound('Nincs ilyen élelmiszer.');
     return { food: f };
   });
@@ -89,14 +91,14 @@ export async function foodRoutes(app: FastifyInstance) {
   app.put('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
     const input = parse(FoodInputSchema, req.body);
-    const f = app.foods.update(id, input, req.user!.id);
+    const f = app.foods.update(id, input, req.user!.id, isAdmin(req));
     if (!f) throw notFound('Nincs ilyen saját élelmiszer.');
     return { food: f };
   });
 
   app.delete('/api/foods/:id', pre, async (req) => {
     const { id } = parse(IdParam, req.params);
-    if (!app.foods.delete(id, req.user!.id)) throw notFound('Nincs ilyen saját élelmiszer.');
+    if (!app.foods.delete(id, req.user!.id, isAdmin(req))) throw notFound('Nincs ilyen saját élelmiszer.');
     return { ok: true };
   });
 

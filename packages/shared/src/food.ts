@@ -30,6 +30,8 @@ export interface FoodDto extends Nutrients {
   units: { unit: string; label: string | null; grams: number }[];
   /** a jelenlegi felhasználóé – szerkesztheti */
   mine: boolean;
+  /** a közös adatbázisban (mindenki látja) */
+  shared: boolean;
   favorite?: boolean;
 }
 

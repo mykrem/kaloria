@@ -5,9 +5,9 @@ import { cn } from '../lib/cn';
 import { Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 'lucide-react';
 import { SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
-import { num } from '../lib/format';
 import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, STICKY_TOP } from '../components/ui';
-import { MacroLine, SourceBadge } from '../components/food';
+import { FoodRow } from '../components/FoodRow';
+import { QuickLists } from '../components/QuickLists';
 import { FoodSheet, type AddPayload } from '../components/FoodSheet';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { useToast } from '../components/toast';
@@ -19,33 +19,6 @@ function useDebounced<T>(v: T, ms = 300) {
     return () => clearTimeout(t);
   }, [v, ms]);
   return d;
-}
-
-export function FoodRow({ f, onClick }: { f: FoodDto; onClick: () => void }) {
-  return (
-    <li>
-      <button
-        onClick={onClick}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-black/[.03] dark:hover:bg-white/[.03]"
-      >
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{f.name}</p>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-            {f.brand && <span className="truncate">{f.brand}</span>}
-            <SourceBadge source={f.source} confidence={f.confidence} />
-          </p>
-          <MacroLine n={f} kcal={false} className="mt-0.5 text-xs" />
-        </div>
-        <div className="shrink-0 text-right text-sm">
-          <span>
-            <strong className="font-semibold">{num(f.kcal)}</strong>
-            <span className="text-muted"> kcal</span>
-          </span>
-          <span className="block text-xs text-muted">/100 {f.basis}</span>
-        </div>
-      </button>
-    </li>
-  );
 }
 
 /**
@@ -229,9 +202,14 @@ export function SearchPage({
             setSelected(f);
           })
         ) : (
-          <EmptyState icon={<SearchIcon className="h-6 w-6" />} title="Mit ettél?">
-            Írd be az étel nevét, vagy olvasd be a vonalkódot.
-          </EmptyState>
+          <QuickLists
+            open={(f, last) => {
+              setInitial(last ?? null);
+              setSelected(f);
+            }}
+            onAi={() => nav('/rogzites')}
+            addToDb
+          />
         ))}
 
       {dq && local.isLoading && (

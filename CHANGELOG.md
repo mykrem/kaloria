@@ -5,6 +5,25 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-11
+
+### Hozzáadva
+
+- **Admin → Ételek szerkesztése és összevonása:** a helyi adatbázis böngészése (felhasználói tételek vagy a
+  teljes adatbázis, keresés névre/vonalkódra), bármely tétel szerkesztése, a duplikátumok összevonása: a
+  naplóbejegyzések, receptek, kedvencek és mértékegységek a megmaradó tételre kerülnek, a hiányzó vonalkódot átveszi.
+- Keresés üres mezővel: **Top ételeim** (a leggyakrabban választottak), Legutóbbiak, Kedvencek, és egy
+  „Hiányzik egy étel?” blokk: felvétel a közös adatbázisba címkebeolvasással vagy begépeléssel.
+- Az étel adatlapja megnyitáskor mutatja a **vonalkódot** (EAN-13/EAN-8/UPC-A képpel és számmal).
+
+### Módosítva
+
+- A középső navigációs gomb AI-ikont kapott (AI-rögzítés: fotó, címke, szöveg).
+
+### Javítva
+
+- Saját étel szerkesztésekor a „közös adatbázis” beállítás nem állt vissza bekapcsoltra.
+
 ## [1.4.0] - 2026-12-11
 
 ### Javítva
@@ -158,7 +177,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/mykrem/kaloria/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/mykrem/kaloria/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/mykrem/kaloria/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/mykrem/kaloria/compare/v1.1.0...v1.2.0

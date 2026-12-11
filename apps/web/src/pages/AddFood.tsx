@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Clock, Heart, ScanLine, Sparkles } from 'lucide-react';
 import { todayISO } from '@kaloria/shared';
-import { SearchPage, FoodRow } from './Search';
-import { defaultMealId, useDay, useFavorites, useRecent, useSaveEntry, type QuickItem } from '../lib/diary';
+import { SearchPage } from './Search';
+import { QuickLists } from '../components/QuickLists';
+import { defaultMealId, useDay, useSaveEntry } from '../lib/diary';
 import { useToast } from '../components/toast';
-import { Card, Skeleton } from '../components/ui';
 import { date as fmtDate } from '../lib/format';
 import { parseISODate } from '@kaloria/shared';
 import { cn } from '../lib/cn';
@@ -67,72 +65,5 @@ export function AddFoodPage() {
         />
       )}
     />
-  );
-}
-
-function QuickLists({
-  open,
-  onAi,
-}: {
-  open: (f: QuickItem['food'], last?: QuickItem['last']) => void;
-  onAi: () => void;
-}) {
-  const recent = useRecent();
-  const favs = useFavorites();
-  const [tab, setTab] = useState<'recent' | 'fav'>('recent');
-  const list = tab === 'recent' ? recent : favs;
-  return (
-    <div className="space-y-3">
-      <button
-        onClick={onAi}
-        className="flex w-full items-center gap-3 rounded-[var(--radius-card)] bg-gradient-to-br from-brand-900 to-brand-700 p-4 text-left text-white shadow-sm dark:from-brand-700 dark:to-brand-900"
-      >
-        <Sparkles className="h-6 w-6 shrink-0" aria-hidden />
-        <span className="flex-1">
-          <span className="block font-semibold">Fotó, címke vagy szöveg</span>
-          <span className="block text-sm opacity-80">AI-elemzés – fényképezd le, vagy írd le, mit ettél</span>
-        </span>
-        <ScanLine className="h-5 w-5 opacity-80" aria-hidden />
-      </button>
-      <div className="flex gap-1 rounded-2xl bg-black/5 p-1 dark:bg-white/5" role="tablist">
-        {(
-          [
-            ['recent', 'Legutóbbiak', Clock],
-            ['fav', 'Kedvencek', Heart],
-          ] as const
-        ).map(([id, label, Icon]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={cn(
-              'flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-medium transition',
-              tab === id ? 'bg-card shadow-sm' : 'text-muted',
-            )}
-          >
-            <Icon className="h-4 w-4" /> {label}
-          </button>
-        ))}
-      </div>
-      <Card className="overflow-hidden p-0">
-        {list.isLoading && <Skeleton className="m-4 h-10" />}
-        {(list.isError || list.fetchStatus === 'paused') && !list.data && (
-          <p className="p-4 text-sm text-muted">Offline módban ez a lista nem érhető el.</p>
-        )}
-        {list.data?.length === 0 && (
-          <p className="p-4 text-sm text-muted">
-            {tab === 'recent'
-              ? 'Még nincs rögzített étel.'
-              : 'Még nincs kedvenced – jelöld szívvel az adatlapon.'}
-          </p>
-        )}
-        <ul className="divide-y divide-line">
-          {list.data?.map((it) => (
-            <FoodRow key={it.food.id} f={it.food} onClick={() => open(it.food, it.last)} />
-          ))}
-        </ul>
-      </Card>
-    </div>
   );
 }

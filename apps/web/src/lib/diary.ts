@@ -151,6 +151,15 @@ export function useRecent() {
   });
 }
 
+/** A leggyakrabban választott ételek (a 'recent' kulcs alatt, így együtt frissül vele). */
+export function useTop() {
+  return useQuery({
+    queryKey: ['recent', 'top'],
+    queryFn: () => api<{ items: QuickItem[] }>('/log/recent?sort=top').then((r) => r.items),
+    staleTime: 60_000,
+  });
+}
+
 export function useFavorites() {
   return useQuery({
     queryKey: ['favorites'],

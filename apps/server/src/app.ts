@@ -22,6 +22,7 @@ import { recipeRoutes } from './routes/recipes.js';
 import { aiRoutes } from './routes/ai.js';
 import { adminAiRoutes } from './routes/admin-ai.js';
 import { adminSystemRoutes } from './routes/admin-system.js';
+import { adminFoodRoutes } from './routes/admin-foods.js';
 import { adminUpdateRoutes } from './routes/admin-update.js';
 import { accountRoutes } from './routes/account.js';
 import { statsRoutes } from './routes/stats.js';
@@ -200,6 +201,7 @@ export async function buildApp({
   await app.register(aiRoutes);
   await app.register(adminAiRoutes);
   await app.register(adminSystemRoutes);
+  await app.register(adminFoodRoutes);
   await app.register(adminUpdateRoutes);
   await app.register(accountRoutes);
   await app.register(statsRoutes);

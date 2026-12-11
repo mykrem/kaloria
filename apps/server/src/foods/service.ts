@@ -1,12 +1,14 @@
 import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { FoodDto, FoodInput, SearchResult, FoodSource } from '@kaloria/shared';
 import type { Db } from '../db/index.js';
-import { favorites, foods, foodUnits } from '../db/schema.js';
+import { favorites, foods, foodUnits, logEntries, recipeItems } from '../db/schema.js';
 import type { OpenFoodFacts } from './off.js';
 import type { Usda } from './usda.js';
 import type { ExternalFood } from './types.js';
 
 type FoodRow = typeof foods.$inferSelect;
+
+export class MergeError extends Error {}
 
 /** Keresési normalizálás: kisbetű, ékezetek nélkül ("Tejföl" → "tejfol"). */
 export function normalizeName(s: string): string {
@@ -85,15 +87,16 @@ export class FoodService {
         .filter((u) => u.foodId === r.id)
         .map((u) => ({ unit: u.unit, label: u.label, grams: u.grams })),
       mine: r.ownerId === userId,
+      shared: r.shared,
       favorite: favs.has(r.id),
     }));
   }
 
-  get(id: string, userId: string): FoodDto | null {
+  get(id: string, userId: string, admin = false): FoodDto | null {
     const row = this.d.db
       .select()
       .from(foods)
-      .where(and(eq(foods.id, id), this.visible(userId)))
+      .where(admin ? eq(foods.id, id) : and(eq(foods.id, id), this.visible(userId)))
       .get();
     return row ? this.toDto([row], userId)[0]! : null;
   }
@@ -311,7 +314,8 @@ export class FoodService {
     return this.toDto([row], userId)[0]!;
   }
 
-  update(id: string, input: FoodInput, userId: string): FoodDto | null {
+  /** Módosítás: a saját tétel, adminnál bármely tétel (a tulajdonos és a forrás marad). */
+  update(id: string, input: FoodInput, userId: string, admin = false): FoodDto | null {
     const row = this.d.db.transaction((tx) => {
       const r = tx
         .update(foods)
@@ -337,7 +341,7 @@ export class FoodService {
           shared: input.shared,
           updatedAt: new Date(),
         })
-        .where(and(eq(foods.id, id), eq(foods.ownerId, userId)))
+        .where(admin ? eq(foods.id, id) : and(eq(foods.id, id), eq(foods.ownerId, userId)))
         .returning()
         .get();
       if (!r) return null;
@@ -353,11 +357,61 @@ export class FoodService {
     return row ? this.toDto([row], userId)[0]! : null;
   }
 
+  /**
+   * Összevonás (admin): a források naplóbejegyzései, receptösszetevői, kedvencei és egyedi
+   * mértékegységei a célra kerülnek, a hiányzó vonalkódot átveszi, majd a források törlődnek.
+   */
+  merge(targetId: string, sourceIds: string[]): { merged: number; entries: number } {
+    const ids = [...new Set(sourceIds)].filter((x) => x !== targetId);
+    return this.d.db.transaction((tx) => {
+      const all = tx
+        .select()
+        .from(foods)
+        .where(inArray(foods.id, [targetId, ...ids]))
+        .all();
+      const target = all.find((f) => f.id === targetId);
+      if (!target || all.length !== ids.length + 1) throw new MergeError('Nincs ilyen élelmiszer.');
+      if (all.some((f) => f.source === 'recipe'))
+        throw new MergeError('Recepthez tartozó tétel nem vonható össze.');
+      const entries = tx
+        .update(logEntries)
+        .set({ foodId: targetId })
+        .where(inArray(logEntries.foodId, ids))
+        .returning({ id: logEntries.id })
+        .all().length;
+      tx.update(recipeItems).set({ foodId: targetId }).where(inArray(recipeItems.foodId, ids)).run();
+      const favs = tx.select().from(favorites).where(inArray(favorites.foodId, ids)).all();
+      for (const f of favs)
+        tx.insert(favorites)
+          .values({ ...f, foodId: targetId })
+          .onConflictDoNothing()
+          .run();
+      const have = new Set(
+        tx
+          .select({ unit: foodUnits.unit })
+          .from(foodUnits)
+          .where(eq(foodUnits.foodId, targetId))
+          .all()
+          .map((u) => u.unit),
+      );
+      for (const u of tx.select().from(foodUnits).where(inArray(foodUnits.foodId, ids)).all()) {
+        if (have.has(u.unit)) continue;
+        have.add(u.unit);
+        tx.insert(foodUnits).values({ foodId: targetId, unit: u.unit, label: u.label, grams: u.grams }).run();
+      }
+      const barcode = target.barcode ?? all.find((f) => f.barcode)?.barcode ?? null;
+      tx.delete(foods).where(inArray(foods.id, ids)).run();
+      if (barcode !== target.barcode)
+        tx.update(foods).set({ barcode, updatedAt: new Date() }).where(eq(foods.id, targetId)).run();
+      return { merged: ids.length, entries };
+    });
+  }
+
   /** Törlés: ha naplóbejegyzés hivatkozik rá, a napló pillanatképe megmarad (food_id → NULL). */
-  delete(id: string, userId: string): boolean {
+  delete(id: string, userId: string, admin = false): boolean {
     const r = this.d.db
       .delete(foods)
-      .where(and(eq(foods.id, id), eq(foods.ownerId, userId)))
+      .where(admin ? eq(foods.id, id) : and(eq(foods.id, id), eq(foods.ownerId, userId)))
       .returning({ id: foods.id })
       .get();
     return Boolean(r);

@@ -7,6 +7,8 @@ import { Button, Sheet } from './ui';
 import { AmountPicker, ConfidenceMeter, MacroLine, NutrientTable, SourceBadge, useScaled } from './food';
 import { api, errorMessage } from '../lib/api';
 import { useToast } from './toast';
+import { BarcodeView } from './BarcodeView';
+import { useMe } from '../auth/useAuth';
 import { num } from '../lib/format';
 import { cn } from '../lib/cn';
 
@@ -37,6 +39,7 @@ export function FoodSheet({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const isAdmin = useMe().data?.role === 'admin';
   const [amount, setAmount] = useState('100');
   const [unit, setUnit] = useState('g');
   const [fav, setFav] = useState(false);
@@ -131,7 +134,7 @@ export function FoodSheet({
             >
               <Heart className={cn('h-5 w-5', fav && 'fill-current')} />
             </button>
-            {food.mine && (
+            {(food.mine || isAdmin) && (
               <Link
                 to={`/elelmiszer/${food.id}/szerkesztes`}
                 className="rounded-full p-2.5 text-muted hover:bg-black/5"
@@ -141,6 +144,8 @@ export function FoodSheet({
               </Link>
             )}
           </div>
+
+          {food.barcode && <BarcodeView code={food.barcode} />}
 
           {onAdd && (
             <AmountPicker

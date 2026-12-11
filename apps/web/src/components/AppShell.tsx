@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
-import { BarChart3, BookOpen, Camera, Search, UserRound } from 'lucide-react';
+import { BarChart3, BookOpen, Search, Sparkles, UserRound } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { PwaBanners } from '../pwa';
 
@@ -29,10 +29,10 @@ export function AppShell() {
               <li key="cam" className="flex justify-center">
                 <button
                   onClick={() => nav('/rogzites')}
-                  aria-label="Étel rögzítése kamerával"
+                  aria-label="Étel rögzítése AI-jal"
                   className="-mt-7 flex h-16 w-16 items-center justify-center rounded-full bg-brand-900 text-white shadow-lg shadow-brand-900/30 ring-4 ring-surface transition active:scale-95 dark:bg-brand-400 dark:text-brand-900"
                 >
-                  <Camera className="h-7 w-7" />
+                  <Sparkles className="h-7 w-7" />
                 </button>
               </li>
             ) : (

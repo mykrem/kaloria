@@ -12,6 +12,7 @@ import { AdminAiSection } from './AdminAi';
 import { AdminSystemSection } from './AdminSystem';
 import { AdminFoodDataSection } from './AdminFoodData';
 import { AdminUpdateSection } from './AdminUpdate';
+import { AdminFoodsSection } from './AdminFoods';
 
 interface Invite {
   id: string;
@@ -181,6 +182,10 @@ export function AdminPage() {
 
       <Section title="Élelmiszer-adatbázis">
         <AdminFoodDataSection />
+      </Section>
+
+      <Section title="Ételek szerkesztése és összevonása">
+        <AdminFoodsSection />
       </Section>
 
       <Section title="AI (Groq)">

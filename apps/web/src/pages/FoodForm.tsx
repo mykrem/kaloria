@@ -83,6 +83,7 @@ export function FoodFormPage({
     setPieceGrams(fmt(f.units.find((u) => u.unit === 'db')?.grams));
     setIngredients(f.ingredients ?? '');
     setAllergens(f.allergens ?? '');
+    setShared(f.shared);
     setVals(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, fmt(f[k])])) as Values);
   }, [existing.data]);
 
@@ -262,8 +263,8 @@ export function FoodFormPage({
             onChange={(e) => setShared(e.target.checked)}
           />
           <span>
-            Megosztás a szerver többi felhasználójával
-            <span className="block text-muted">A közösségi adatbázis így gyorsabban bővül.</span>
+            Hozzáadás a közös adatbázishoz
+            <span className="block text-muted">A szerver minden felhasználója megtalálja a keresésben.</span>
           </span>
         </label>
       </Card>
