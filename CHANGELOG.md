@@ -32,3 +32,12 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 - Kézi élelmiszer-felvitel és -szerkesztés, makró–energia plauzibilitás-ellenőrzés, kedvencek.
 - Mértékegység-átváltás (g, dkg, kg, ml, cl, dl, l, evőkanál, kávéskanál, bögre, pohár, adag, darab)
   sűrűséggel; tápérték-skálázás és -összegzés (Vitest-tel tesztelve).
+- Napló: testreszabható étkezések, napi összesítő kalóriagyűrűvel és makrócsíkokkal, szerkesztés,
+  törlés visszavonással, másolás az előző napról, vízbevitel.
+- Hozzáadás a naplóhoz keresésből, legutóbbiakból és kedvencekből, egységátváltással.
+- Offline-biztos rögzítés: IndexedDB-sor (outbox), kliensoldali azonosítók, idempotens szerveroldali
+  upsert, automatikus szinkron visszakapcsoláskor.
+- Célok: Mifflin–St Jeor javaslat (biztonságos deficitkorláttal), kézi felülírás, dátumtól érvényes.
+- Testsúly és testméretek mozgóátlag-trenddel (Recharts, lusta betöltéssel).
+- Receptek: tápérték az összetevőkből (főzés utáni tömeggel is), adagonként naplózható.
+- iOS-en telepített PWA: a státuszsor alatti elmosott árnyék eltakarása (`#status-bar-tint`).

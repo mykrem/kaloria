@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ChevronRight, Fingerprint, LogOut, ShieldCheck } from 'lucide-react';
+import { ChefHat, ChevronRight, Fingerprint, LogOut, Scale, ShieldCheck, Target } from 'lucide-react';
 import { useMe, useSetMe } from '../../auth/useAuth';
 import { api } from '../../lib/api';
 import { Badge, Card, PageHeader } from '../../components/ui';
@@ -49,6 +49,17 @@ export function ProfilePage() {
             @{u?.username} {u?.role === 'admin' && <Badge tone="brand">admin</Badge>}
           </p>
         </div>
+      </Card>
+
+      <Card className="divide-y divide-line overflow-hidden p-0">
+        <Row
+          to="/celok"
+          icon={<Target className="h-5 w-5" />}
+          title="Célok"
+          subtitle="Kalória- és makrócélok"
+        />
+        <Row to="/testsuly" icon={<Scale className="h-5 w-5" />} title="Testsúly és méretek" />
+        <Row to="/receptek" icon={<ChefHat className="h-5 w-5" />} title="Receptek" />
       </Card>
 
       <Card className="divide-y divide-line overflow-hidden p-0">

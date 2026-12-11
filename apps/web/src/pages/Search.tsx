@@ -51,7 +51,22 @@ export function FoodRow({ f, onClick }: { f: FoodDto; onClick: () => void }) {
  * Keresés: azonnali helyi találatok, majd a külső források (OFF, USDA) eredményei.
  * Az `onAdd` (pl. naplóba vétel) a 4. mérföldkőben kerül bekötésre.
  */
-export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void> }) {
+export function SearchPage({
+  onAdd,
+  title = 'Keresés',
+  subtitle = 'Saját adatbázis, Open Food Facts és USDA',
+  header,
+  emptyContent,
+}: {
+  onAdd?: (p: AddPayload) => Promise<void>;
+  title?: string;
+  subtitle?: string;
+  header?: React.ReactNode;
+  /** üres keresőmezőnél (pl. legutóbbiak, kedvencek) */
+  emptyContent?: (
+    open: (f: FoodDto, last?: { amount: number; unit: string } | null) => void,
+  ) => React.ReactNode;
+}) {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const toast = useToast();
@@ -59,6 +74,7 @@ export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void>
   const dq = useDebounced(q.trim(), 350);
   const [scan, setScan] = useState(false);
   const [selected, setSelected] = useState<FoodDto | null>(null);
+  const [initial, setInitial] = useState<{ amount: number; unit: string } | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
 
@@ -118,7 +134,8 @@ export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void>
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Keresés" subtitle="Saját adatbázis, Open Food Facts és USDA" />
+      <PageHeader title={title} subtitle={subtitle} />
+      {header}
 
       <div className="sticky top-0 z-10 -mx-4 bg-surface/90 px-4 pb-2 pt-1 backdrop-blur">
         <div className="flex gap-2">
@@ -169,11 +186,18 @@ export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void>
         </Card>
       )}
 
-      {!dq && !notFoundCode && (
-        <EmptyState icon={<SearchIcon className="h-6 w-6" />} title="Mit ettél?">
-          Írd be az étel nevét, vagy olvasd be a vonalkódot.
-        </EmptyState>
-      )}
+      {!dq &&
+        !notFoundCode &&
+        (emptyContent ? (
+          emptyContent((f, last) => {
+            setInitial(last ?? null);
+            setSelected(f);
+          })
+        ) : (
+          <EmptyState icon={<SearchIcon className="h-6 w-6" />} title="Mit ettél?">
+            Írd be az étel nevét, vagy olvasd be a vonalkódot.
+          </EmptyState>
+        ))}
 
       {dq && local.isLoading && (
         <Card className="space-y-3">
@@ -191,7 +215,14 @@ export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void>
             <Card className="overflow-hidden p-0">
               <ul className="divide-y divide-line">
                 {grouped.map((f) => (
-                  <FoodRow key={f.id} f={f} onClick={() => setSelected(f)} />
+                  <FoodRow
+                    key={f.id}
+                    f={f}
+                    onClick={() => {
+                      setInitial(null);
+                      setSelected(f);
+                    }}
+                  />
                 ))}
               </ul>
             </Card>
@@ -234,8 +265,11 @@ export function SearchPage({ onAdd }: { onAdd?: (p: AddPayload) => Promise<void>
 
       <FoodSheet
         food={selected}
+        initialAmount={initial?.amount}
+        initialUnit={initial?.unit}
         onClose={() => {
           setSelected(null);
+          setInitial(null);
           if (showId) {
             const next = new URLSearchParams(params);
             next.delete('mutat');

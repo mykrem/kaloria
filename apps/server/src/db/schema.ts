@@ -215,6 +215,8 @@ export const recipes = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     servings: real('servings').notNull().default(1),
+    /** főzés utáni tömeg (g); null = az összetevők összege */
+    cookedWeight: real('cooked_weight'),
     notes: text('notes'),
     /** a hozzá tartozó, automatikusan frissített foods sor (source=recipe) */
     foodId: text('food_id').references(() => foods.id, { onDelete: 'set null' }),

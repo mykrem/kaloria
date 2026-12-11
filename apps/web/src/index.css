@@ -84,3 +84,23 @@ body {
 dialog[open] {
   animation: fade-up 0.22s ease-out;
 }
+
+/*
+ * Telepített PWA iOS-en: az újabb iOS a státuszsor alá színes, elmosott árnyékot rajzol,
+ * ettől homályos a felső sáv. Egy fix, a háttérrel azonos színű csík eltakarja.
+ * Minta: github.com/hunterirving/events (index.html, styles.css).
+ */
+#status-bar-tint {
+  display: none;
+}
+@media (display-mode: standalone) and (orientation: portrait) {
+  .is-ios #status-bar-tint {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: max(16px, env(safe-area-inset-top));
+    z-index: 2000;
+    pointer-events: none;
+    background-color: var(--color-surface);
+  }
+}

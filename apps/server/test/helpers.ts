@@ -15,7 +15,8 @@ export const testEnv = (over: Record<string, string> = {}) => ({
 
 export async function makeApp(over: Record<string, string> = {}, overrides: Overrides = {}) {
   const config = loadConfig(testEnv(over));
-  const app = await buildApp({ config, db: openDb(':memory:'), logger: false, overrides });
+  const logger = process.env.TEST_LOG ? { level: 'error' } : false;
+  const app = await buildApp({ config, db: openDb(':memory:'), logger, overrides });
   await app.ready();
   return app;
 }

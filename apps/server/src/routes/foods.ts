@@ -105,12 +105,12 @@ export async function foodRoutes(app: FastifyInstance) {
       .values({
         userId: req.user!.id,
         foodId: id,
-        defaultAmount: body.defaultAmount,
+        defaultAmount: body.defaultAmount ?? null,
         defaultUnit: body.defaultUnit,
       })
       .onConflictDoUpdate({
         target: [favorites.userId, favorites.foodId],
-        set: { defaultAmount: body.defaultAmount, defaultUnit: body.defaultUnit },
+        set: { defaultAmount: body.defaultAmount ?? null, defaultUnit: body.defaultUnit ?? null },
       })
       .run();
     return { favorite: true };

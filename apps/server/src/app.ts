@@ -16,6 +16,9 @@ import { sessionPlugin } from './auth/session.js';
 import { authRoutes } from './auth/routes.js';
 import { passkeyRoutes } from './auth/passkeys.js';
 import { foodRoutes, foodsPlugin } from './routes/foods.js';
+import { diaryRoutes } from './routes/diary.js';
+import { goalRoutes } from './routes/goals.js';
+import { recipeRoutes } from './routes/recipes.js';
 import type { OpenFoodFacts } from './foods/off.js';
 import type { Usda } from './foods/usda.js';
 
@@ -149,6 +152,15 @@ export async function buildApp({
       return reply.code(err.status).send({ error: err.code, message: err.message, details: err.details });
     }
     const e = err as { statusCode?: number; validation?: unknown; message: string; code?: string };
+    // a Drizzle a SQLite-hibát `cause`-ba csomagolja
+    const dbCode = e.code ?? (err as { cause?: { code?: string } }).cause?.code;
+    // ON DELETE RESTRICT esetén a SQLite SQLITE_CONSTRAINT_TRIGGER kódot ad
+    if (dbCode === 'SQLITE_CONSTRAINT_FOREIGNKEY' || /FOREIGN KEY constraint failed/.test(e.message)) {
+      return reply.code(409).send({
+        error: 'in_use',
+        message: 'Az elem használatban van (pl. egy receptben), ezért nem törölhető.',
+      });
+    }
     if (e.validation) {
       return reply
         .code(400)
@@ -168,6 +180,9 @@ export async function buildApp({
   await app.register(adminRoutes);
   await app.register(foodsPlugin);
   await app.register(foodRoutes);
+  await app.register(diaryRoutes);
+  await app.register(goalRoutes);
+  await app.register(recipeRoutes);
 
   // ------------------------------------------------------------ statikus frontend (SPA)
   const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;

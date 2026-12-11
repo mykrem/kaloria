@@ -143,3 +143,59 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
   await snap(page, '05-vonalkod-talalat');
   await page.unroute('**/api/foods/barcode/**');
 });
+
+test('célok: javaslat számítása és mentése', async () => {
+  const { page } = s;
+  await page.goto('/celok');
+  await page.getByRole('radio', { name: 'Nő' }).click();
+  await page.getByLabel('Születési év').fill('1990');
+  await page.getByLabel('Magasság').fill('168');
+  await page.getByLabel('Testsúly').fill('64,5');
+  await page.getByRole('radio', { name: /Enyhén aktív/ }).click();
+  await page.getByRole('radio', { name: 'Fogyás' }).click();
+  await page.getByRole('button', { name: 'Javaslat számítása' }).click();
+  await expect(page.getByText('Napi szükséglet')).toBeVisible();
+  await page.getByRole('button', { name: 'Cél mentése' }).click();
+  await expect(page.getByText('Cél elmentve')).toBeVisible();
+  await snap(page, '06-celok');
+});
+
+test('napló: étel hozzáadása keresésből, víz', async () => {
+  const { page } = s;
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hozzáadás: Ebéd' }).click();
+  await expect(page.getByRole('heading', { name: 'Ebéd hozzáadása' })).toBeVisible();
+  await page.getByRole('searchbox').fill('turos');
+  await page.getByRole('button', { name: /Túrós csusza/ }).click();
+  await page.getByRole('button', { name: /Hozzáadás a naplóhoz/ }).click();
+  await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  await page.getByRole('button', { name: '250 ml' }).click();
+  await expect(page.getByText(/0,25 l/)).toBeVisible();
+  await snap(page, '07-naplo');
+});
+
+test('offline rögzítés, majd szinkron', async () => {
+  const { page, context } = s;
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Hozzáadás: Vacsora' }).click();
+  await expect(page.getByRole('heading', { name: 'Vacsora hozzáadása' })).toBeVisible();
+  const recent = page.getByRole('main').getByRole('button', { name: /Túrós csusza/ });
+  await expect(recent.first()).toBeVisible();
+  await context.setOffline(true);
+  await recent.first().click();
+  await page.getByRole('button', { name: /Hozzáadás a naplóhoz/ }).click();
+  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toHaveCount(2);
+  await context.setOffline(false);
+  // szinkron után a szerveren is két bejegyzés van
+  await expect
+    .poll(async () => {
+      const r = await page.request.get(
+        `/api/log?date=${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Budapest' })}`,
+      );
+      return ((await r.json()) as { entries: unknown[] }).entries.length;
+    })
+    .toBe(2);
+});

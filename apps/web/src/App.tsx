@@ -11,7 +11,12 @@ import { PasskeysPage } from './pages/settings/Passkeys';
 import { Placeholder } from './pages/Placeholder';
 import { SearchPage } from './pages/Search';
 import { FoodFormPage } from './pages/FoodForm';
+import { DiaryPage } from './pages/Diary';
+import { AddFoodPage } from './pages/AddFood';
+import { GoalsPage } from './pages/Goals';
+import { RecipeEditPage, RecipesPage } from './pages/Recipes';
 
+const BodyPage = lazy(() => import('./pages/Body').then((m) => ({ default: m.BodyPage })));
 const AdminPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminPage })));
 
 function Splash() {
@@ -71,8 +76,21 @@ const router = createBrowserRouter([
       {
         element: <AppShell />,
         children: [
-          { index: true, element: <Placeholder title="Napló" /> },
+          { index: true, element: <DiaryPage /> },
           { path: 'kereses', element: <SearchPage /> },
+          { path: 'hozzaadas', element: <AddFoodPage /> },
+          { path: 'celok', element: <GoalsPage /> },
+          {
+            path: 'testsuly',
+            element: (
+              <Suspense fallback={<Spinner />}>
+                <BodyPage />
+              </Suspense>
+            ),
+          },
+          { path: 'receptek', element: <RecipesPage /> },
+          { path: 'receptek/uj', element: <RecipeEditPage /> },
+          { path: 'receptek/:id', element: <RecipeEditPage /> },
           { path: 'elelmiszer/uj', element: <FoodFormPage /> },
           { path: 'elelmiszer/:id/szerkesztes', element: <FoodFormPage /> },
           { path: 'rogzites', element: <Placeholder title="Rögzítés" /> },

@@ -6,11 +6,13 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f1412" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="description" content="Saját szerveren futó étel-analizátor és kalóriakövető" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Kalória</title>
   </head>
   <body>
+    <div id="status-bar-tint" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
