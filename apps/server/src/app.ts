@@ -1,0 +1,166 @@
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Config } from './config.js';
+import { openDb, type Db } from './db/index.js';
+import { clientIp } from './lib/ip.js';
+import { healthRoutes } from './routes/health.js';
+import { HttpError } from './lib/errors.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    db: Db;
+    config: Config;
+    appVersion: string;
+    aiConfigured: () => boolean;
+  }
+}
+
+export const CSRF_HEADER = 'x-kaloria-csrf';
+
+export interface BuildOptions {
+  config: Config;
+  db?: Db;
+  logger?: FastifyServerOptions['logger'];
+}
+
+export async function buildApp({ config, db, logger }: BuildOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    // A cloudflared a hoston fut, a kérés a 127.0.0.1-ről jön: megbízunk az X-Forwarded-* fejlécekben.
+    trustProxy: true,
+    bodyLimit: 1024 * 1024,
+    logger: logger ?? {
+      level: config.LOG_LEVEL,
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          url: req.url,
+          ip: (req.headers?.['cf-connecting-ip'] as string | undefined) ?? req.ip,
+        }),
+      },
+    },
+    disableRequestLogging: config.LOG_LEVEL !== 'debug' && config.LOG_LEVEL !== 'trace',
+  });
+
+  app.decorate('config', config);
+  app.decorate('db', db ?? openDb(resolve(config.DATA_DIR, 'kaloria.db')));
+  app.decorate('appVersion', process.env.APP_VERSION ?? '0.0.0-dev');
+  app.decorate('aiConfigured', () => Boolean(config.XAI_API_KEY));
+
+  app.addHook('onClose', async () => {
+    app.db.$client.close();
+  });
+
+  await app.register(cookie, { secret: config.SESSION_SECRET });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        // Recharts és az animációk inline style attribútumot használnak
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://images.openfoodfacts.org',
+          'https://static.openfoodfacts.org',
+        ],
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        mediaSrc: ["'self'", 'blob:'],
+        workerSrc: ["'self'", 'blob:'],
+        manifestSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: config.secureCookies ? [] : null,
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    hsts: config.secureCookies ? { maxAge: 15552000, includeSubDomains: false } : false,
+    referrerPolicy: { policy: 'same-origin' },
+  });
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+  });
+
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: '1 minute',
+    keyGenerator: clientIp,
+    errorResponseBuilder: (_req, ctx) => ({
+      statusCode: 429,
+      error: 'too_many_requests',
+      message: `Túl sok kérés. Próbáld újra ${Math.ceil(ctx.ttl / 1000)} másodperc múlva.`,
+    }),
+  });
+
+  // CSRF: a módosító API-kéréseknek egyedi fejlécet kell küldeniük (cross-origin csak CORS preflighttal
+  // tudná, amit nem engedélyezünk), és ha van Origin, annak egyeznie kell.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/')) return;
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    const origin = req.headers.origin;
+    if (origin && origin !== config.origin) {
+      return reply.code(403).send({ error: 'forbidden', message: 'Érvénytelen kérés-eredet.' });
+    }
+    if (req.headers[CSRF_HEADER] !== '1') {
+      return reply.code(403).send({ error: 'forbidden', message: 'Hiányzó CSRF-fejléc.' });
+    }
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.code(err.status).send({ error: err.code, message: err.message, details: err.details });
+    }
+    const e = err as { statusCode?: number; validation?: unknown; message: string; code?: string };
+    if (e.validation) {
+      return reply
+        .code(400)
+        .send({ error: 'validation', message: 'Érvénytelen adatok.', details: e.validation });
+    }
+    if (e.statusCode && e.statusCode < 500) {
+      return reply.code(e.statusCode).send({ error: e.code ?? 'error', message: e.message });
+    }
+    req.log.error({ err }, 'kezeletlen hiba');
+    return reply.code(500).send({ error: 'internal', message: 'Váratlan szerverhiba történt.' });
+  });
+
+  await app.register(healthRoutes);
+
+  // ------------------------------------------------------------ statikus frontend (SPA)
+  const staticDir = config.STATIC_DIR ? resolve(config.STATIC_DIR) : undefined;
+  if (staticDir && existsSync(resolve(staticDir, 'index.html'))) {
+    await app.register(fastifyStatic, {
+      root: staticDir,
+      wildcard: false,
+      setHeaders: (res, path) => {
+        if (/[\\/]assets[\\/]/.test(path)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.header('Cache-Control', 'no-cache');
+      },
+    });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/') || req.method !== 'GET') {
+        return reply.code(404).send({ error: 'not_found', message: 'Nincs ilyen végpont.' });
+      }
+      reply.header('Cache-Control', 'no-cache');
+      return reply.sendFile('index.html');
+    });
+  } else {
+    app.setNotFoundHandler((_req, reply) =>
+      reply.code(404).send({ error: 'not_found', message: 'Nincs ilyen végpont.' }),
+    );
+  }
+
+  return app;
+}
