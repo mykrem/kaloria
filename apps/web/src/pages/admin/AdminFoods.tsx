@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Combine, Pencil, Search as SearchIcon, X } from 'lucide-react';
-import { SOURCE_LABELS, type FoodSource } from '@kaloria/shared';
+import { BadgeCheck, Combine, Download, Pencil, Search as SearchIcon, Trash2, Upload, X } from 'lucide-react';
+import { SOURCE_LABELS, todayISO, type FoodSource, type FoodsExport } from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { num } from '../../lib/format';
 import { cn } from '../../lib/cn';
-import { Button, Card, Sheet, Skeleton } from '../../components/ui';
+import { Alert, Badge, Button, Card, PageHeader, Sheet, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
 
 interface AdminFood {
@@ -21,6 +21,7 @@ interface AdminFood {
   carbs: number;
   fat: number;
   shared: boolean;
+  verified: boolean;
   owner: string | null;
   uses: number;
 }
@@ -30,6 +31,18 @@ interface ListResp {
   page: number;
   hasMore: boolean;
 }
+interface ImportResult {
+  created: number;
+  updated: number;
+  failed: { index: number; name: string | null; error: string }[];
+  failedCount: number;
+}
+type Scope = 'verified' | 'external' | 'all';
+const SCOPES: [Scope, string][] = [
+  ['verified', 'Ellenőrzött'],
+  ['external', 'Külső'],
+  ['all', 'Mind'],
+];
 
 function useDebounced<T>(v: T, ms = 300) {
   const [d, setD] = useState(v);
@@ -40,23 +53,44 @@ function useDebounced<T>(v: T, ms = 300) {
   return d;
 }
 
-/** Admin: a helyi élelmiszer-adatbázis szerkesztése és a duplikátumok összevonása. */
-export function AdminFoodsSection() {
+function download(name: string, data: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Admin → Ételadatbázis: böngészés, szerkesztés, törlés (soronként és tömegesen), összevonás,
+ * ellenőrzöttnek jelölés, JSON export/import. Törlés után a lista marad, ahol volt.
+ */
+export function AdminFoodsPage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
-  const [scope, setScope] = useState<'user' | 'all'>('user');
+  const [scope, setScope] = useState<Scope>('verified');
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Map<string, AdminFood>>(new Map());
   const [mergeOpen, setMergeOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<AdminFood[] | null>(null);
+  const [imported, setImported] = useState<ImportResult | null>(null);
 
   const list = useQuery({
     queryKey: ['admin', 'foods', dq, scope, page],
     queryFn: () => api<ListResp>(`/admin/foods?scope=${scope}&page=${page}&q=${encodeURIComponent(dq)}`),
     placeholderData: keepPreviousData,
   });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
+    void qc.invalidateQueries({ queryKey: ['search'] });
+    void qc.invalidateQueries({ queryKey: ['recent'] });
+  };
+  const onErr = (e: unknown) => toast(errorMessage(e), 'error');
 
   const merge = useMutation({
     mutationFn: (b: { targetId: string; sourceIds: string[] }) =>
@@ -65,10 +99,71 @@ export function AdminFoodsSection() {
       toast(`${r.merged} tétel összevonva, ${r.entries} naplóbejegyzés áthelyezve.`, 'success');
       setSel(new Map());
       setMergeOpen(false);
-      void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
-      void qc.invalidateQueries({ queryKey: ['recent'] });
+      refresh();
     },
-    onError: (e) => toast(errorMessage(e), 'error'),
+    onError: onErr,
+  });
+  const remove = useMutation({
+    mutationFn: (ids: string[]) =>
+      api<{ deleted: number; skipped: { id: string; name: string }[] }>('/admin/foods/delete', {
+        body: { ids },
+      }),
+    onSuccess: (r, ids) => {
+      setToDelete(null);
+      setSel((m) => {
+        const n = new Map(m);
+        for (const id of ids) if (!r.skipped.some((x) => x.id === id)) n.delete(id);
+        return n;
+      });
+      toast(
+        r.skipped.length
+          ? `${r.deleted} törölve; ${r.skipped.length} kimaradt, mert receptben szerepel (${r.skipped
+              .slice(0, 3)
+              .map((x) => x.name)
+              .join(', ')}${r.skipped.length > 3 ? '…' : ''}).`
+          : `${r.deleted} tétel törölve.`,
+        r.skipped.length ? 'info' : 'success',
+      );
+      // ha az oldal kiürült, visszalépünk egyet – a fül és a szűrő marad
+      if (list.data && r.deleted >= list.data.items.length && page > 0) setPage((p) => p - 1);
+      refresh();
+    },
+    onError: onErr,
+  });
+  const markVerified = useMutation({
+    mutationFn: (ids: string[]) =>
+      api<{ updated: number }>('/admin/foods/update', { body: { ids, set: { verified: true } } }),
+    onSuccess: (r) => {
+      toast(`${r.updated} tétel ellenőrzöttnek jelölve.`);
+      setSel(new Map());
+      refresh();
+    },
+    onError: onErr,
+  });
+  const exportJson = useMutation({
+    mutationFn: (ids?: string[]) =>
+      api<FoodsExport>('/admin/foods/export', { body: ids ? { ids } : { scope, q: dq } }),
+    onSuccess: (r) => {
+      download(`kaloria-etelek-${todayISO()}.json`, r);
+      toast(`${r.items.length} tétel exportálva.`);
+    },
+    onError: onErr,
+  });
+  const importJson = useMutation({
+    mutationFn: async (file: File) => {
+      let body: unknown;
+      try {
+        body = JSON.parse(await file.text());
+      } catch {
+        throw new Error('A fájl nem érvényes JSON.');
+      }
+      return api<ImportResult>('/admin/foods/import', { body });
+    },
+    onSuccess: (r) => {
+      setImported(r);
+      refresh();
+    },
+    onError: onErr,
   });
 
   const toggle = (f: AdminFood) =>
@@ -79,126 +174,300 @@ export function AdminFoodsSection() {
       return n;
     });
   const selected = [...sel.values()];
+  const pageItems = (list.data?.items ?? []).filter((f) => f.source !== 'recipe');
+  const allOnPage = pageItems.length > 0 && pageItems.every((f) => sel.has(f.id));
 
   return (
-    <Card className="space-y-3 p-0" data-testid="admin-foods">
-      <div className="space-y-2 px-4 pt-4">
-        <label className="relative block">
-          <span className="sr-only">Élelmiszer keresése</span>
-          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(0);
-            }}
-            placeholder="Név vagy vonalkód…"
-            className="h-11 w-full rounded-2xl border border-line bg-card pl-10 pr-3 text-[16px] focus:border-brand-500 focus:outline-none"
-          />
-        </label>
-        <div
-          className="flex items-center gap-1 rounded-2xl bg-black/5 p-1 text-sm dark:bg-white/5"
-          role="tablist"
+    <div className="space-y-4 pb-24">
+      <PageHeader
+        title="Ételadatbázis"
+        subtitle={list.data ? `${num(list.data.total)} tétel` : 'Szerkesztés, összevonás, import/export'}
+        back="/admin"
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Download className="h-4 w-4" />}
+          loading={exportJson.isPending && !selected.length}
+          onClick={() => exportJson.mutate(undefined)}
         >
-          {(
-            [
-              ['user', 'Felhasználói tételek'],
-              ['all', 'Teljes adatbázis'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={scope === id}
-              onClick={() => {
-                setScope(id);
+          Export (JSON)
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Upload className="h-4 w-4" />}
+          loading={importJson.isPending}
+          onClick={() => fileRef.current?.click()}
+        >
+          Import (JSON)
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          data-testid="foods-import-input"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) importJson.mutate(f);
+          }}
+        />
+      </div>
+      <p className="px-1 text-xs text-muted">
+        Az export a jelenlegi fül és keresés összes tételét menti. Importnál a meglévő azonosítójú tételek
+        frissülnek, a többi új tételként kerül be.
+      </p>
+
+      <Card className="space-y-3 p-0" data-testid="admin-foods">
+        <div className="space-y-2 px-4 pt-4">
+          <label className="relative block">
+            <span className="sr-only">Élelmiszer keresése</span>
+            <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
                 setPage(0);
               }}
-              className={cn(
-                'flex-1 rounded-xl py-1.5 font-medium',
-                scope === id ? 'bg-card shadow-sm' : 'text-muted',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-muted">
-          {list.data ? `${list.data.total} tétel` : ' '} · Jelölj ki legalább kettőt az összevonáshoz; a
-          ceruzával szerkesztheted.
-        </p>
-      </div>
-
-      {list.isLoading && <Skeleton className="mx-4 h-24" />}
-      <ul className="divide-y divide-line border-t border-line">
-        {list.data?.items.map((f) => (
-          <li key={f.id} className="flex items-center gap-3 px-4 py-2.5">
+              placeholder="Név vagy vonalkód…"
+              className="h-11 w-full rounded-2xl border border-line bg-card pl-10 pr-3 text-[16px] focus:border-brand-500 focus:outline-none"
+            />
+          </label>
+          <div
+            className="flex items-center gap-1 rounded-2xl bg-black/5 p-1 text-sm dark:bg-white/5"
+            role="tablist"
+          >
+            {SCOPES.map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={scope === id}
+                onClick={() => {
+                  setScope(id);
+                  setPage(0);
+                  setSel(new Map());
+                }}
+                className={cn(
+                  'flex-1 rounded-xl px-1 py-1.5 font-medium',
+                  scope === id ? 'bg-card shadow-sm' : 'text-muted',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-3 text-sm text-muted">
             <input
               type="checkbox"
-              className="h-5 w-5 shrink-0 accent-brand-600"
-              checked={sel.has(f.id)}
-              onChange={() => toggle(f)}
-              aria-label={`${f.name} kijelölése`}
-              disabled={f.source === 'recipe'}
+              className="h-5 w-5 accent-brand-600"
+              checked={allOnPage}
+              disabled={pageItems.length === 0}
+              onChange={() =>
+                setSel((m) => {
+                  const n = new Map(m);
+                  for (const f of pageItems) {
+                    if (allOnPage) n.delete(f.id);
+                    else n.set(f.id, f);
+                  }
+                  return n;
+                })
+              }
             />
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">
-                {f.name}
-                {f.brand && <span className="font-normal text-muted"> · {f.brand}</span>}
-              </p>
-              <p className="flex flex-wrap gap-x-2 text-xs text-muted tabular-nums">
-                <span>{SOURCE_LABELS[f.source].label}</span>
-                <span>
-                  {num(f.kcal)} kcal/100 {f.basis}
-                </span>
-                {f.barcode && <span className="font-mono">{f.barcode}</span>}
-                {f.owner && <span>@{f.owner}</span>}
-                <span>{f.uses} naplóban</span>
-                {!f.shared && <span>privát</span>}
-              </p>
-            </div>
-            <Link
-              to={`/elelmiszer/${f.id}/szerkesztes`}
-              className="rounded-full p-2 text-muted hover:bg-black/5 dark:hover:bg-white/10"
-              aria-label={`${f.name} szerkesztése`}
+            Az oldal összes tételének kijelölése
+          </label>
+        </div>
+
+        {list.isLoading && <Skeleton className="mx-4 h-24" />}
+        <ul className="divide-y divide-line border-t border-line">
+          {list.data?.items.map((f) => (
+            <li key={f.id} className="flex items-center gap-2 py-2.5 pl-4 pr-2">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0 accent-brand-600"
+                checked={sel.has(f.id)}
+                onChange={() => toggle(f)}
+                aria-label={`${f.name} kijelölése`}
+                disabled={f.source === 'recipe'}
+              />
+              <div className="ml-1 min-w-0 flex-1">
+                <p className="truncate font-medium">
+                  {f.name}
+                  {f.brand && <span className="font-normal text-muted"> · {f.brand}</span>}
+                </p>
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted tabular-nums">
+                  {f.verified ? (
+                    <span className="inline-flex items-center gap-0.5 text-brand-700 dark:text-brand-300">
+                      <BadgeCheck className="h-3.5 w-3.5" aria-hidden /> ellenőrzött
+                    </span>
+                  ) : null}
+                  <span>{SOURCE_LABELS[f.source].label}</span>
+                  <span>
+                    {num(f.kcal)} kcal/100 {f.basis}
+                  </span>
+                  {f.barcode && <span className="font-mono">{f.barcode}</span>}
+                  {f.owner && <span>@{f.owner}</span>}
+                  <span>{f.uses} naplóban</span>
+                  {!f.shared && <span>privát</span>}
+                </p>
+              </div>
+              <Link
+                to={`/elelmiszer/${f.id}/szerkesztes?vissza=${encodeURIComponent('/admin/etelek')}`}
+                className="rounded-full p-2 text-muted hover:bg-black/5 dark:hover:bg-white/10"
+                aria-label={`${f.name} szerkesztése`}
+              >
+                <Pencil className="h-4 w-4" />
+              </Link>
+              <button
+                className="rounded-full p-2 text-red-600 hover:bg-red-50 disabled:opacity-30 dark:hover:bg-red-950/40"
+                aria-label={`${f.name} törlése`}
+                disabled={f.source === 'recipe'}
+                title={f.source === 'recipe' ? 'A recepttel együtt törölhető' : undefined}
+                onClick={() => setToDelete([f])}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+          {list.data?.items.length === 0 && <li className="px-4 py-4 text-sm text-muted">Nincs találat.</li>}
+        </ul>
+        {list.data && (page > 0 || list.data.hasMore) && (
+          <div className="flex items-center justify-between px-4">
+            <Button variant="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+              Előző
+            </Button>
+            <span className="text-sm text-muted">{page + 1}. oldal</span>
+            <Button variant="ghost" disabled={!list.data.hasMore} onClick={() => setPage((p) => p + 1)}>
+              Következő
+            </Button>
+          </div>
+        )}
+        <div className="pb-1" />
+      </Card>
+
+      {selected.length > 0 && (
+        <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-50 px-4">
+          <Card
+            className="mx-auto flex max-w-xl flex-wrap items-center gap-2 p-3 shadow-lg"
+            data-testid="bulk-bar"
+          >
+            <span className="flex-1 text-sm font-medium">{selected.length} kijelölve</span>
+            <button
+              className="rounded-full p-2 text-muted hover:bg-black/5"
+              aria-label="Kijelölés megszüntetése"
+              onClick={() => setSel(new Map())}
             >
-              <Pencil className="h-4 w-4" />
-            </Link>
-          </li>
-        ))}
-        {list.data?.items.length === 0 && <li className="px-4 py-4 text-sm text-muted">Nincs találat.</li>}
-      </ul>
-      {list.data && (page > 0 || list.data.hasMore) && (
-        <div className="flex justify-between px-4">
-          <Button variant="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-            Előző
-          </Button>
-          <Button variant="ghost" disabled={!list.data.hasMore} onClick={() => setPage((p) => p + 1)}>
-            Következő
-          </Button>
+              <X className="h-4 w-4" />
+            </button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Download className="h-4 w-4" />}
+              loading={exportJson.isPending}
+              onClick={() => exportJson.mutate(selected.map((f) => f.id))}
+              aria-label="Kijelöltek exportja"
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<BadgeCheck className="h-4 w-4" />}
+              loading={markVerified.isPending}
+              disabled={selected.every((f) => f.verified)}
+              onClick={() => markVerified.mutate(selected.map((f) => f.id))}
+            >
+              Ellenőrzött
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Combine className="h-4 w-4" />}
+              disabled={selected.length < 2}
+              onClick={() => {
+                setTarget(
+                  [...selected].sort((a, b) => Number(b.verified) - Number(a.verified) || b.uses - a.uses)[0]!
+                    .id,
+                );
+                setMergeOpen(true);
+              }}
+            >
+              Összevonás
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<Trash2 className="h-4 w-4" />}
+              onClick={() => setToDelete(selected)}
+            >
+              Törlés
+            </Button>
+          </Card>
         </div>
       )}
 
-      {selected.length > 0 && (
-        <div className="flex items-center gap-2 border-t border-line px-4 py-3">
-          <span className="flex-1 text-sm">{selected.length} kijelölve</span>
-          <Button variant="ghost" icon={<X className="h-4 w-4" />} onClick={() => setSel(new Map())}>
-            Törlés
-          </Button>
-          <Button
-            icon={<Combine className="h-4 w-4" />}
-            disabled={selected.length < 2}
-            onClick={() => {
-              setTarget([...selected].sort((a, b) => b.uses - a.uses)[0]!.id);
-              setMergeOpen(true);
-            }}
-          >
-            Összevonás
-          </Button>
+      <Sheet
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        title={toDelete?.length === 1 ? 'Élelmiszer törlése' : `${toDelete?.length ?? 0} élelmiszer törlése`}
+        footer={
+          <div className="flex gap-2">
+            <Button variant="secondary" block onClick={() => setToDelete(null)}>
+              Mégse
+            </Button>
+            <Button
+              variant="danger"
+              block
+              loading={remove.isPending}
+              onClick={() => toDelete && remove.mutate(toDelete.map((f) => f.id))}
+            >
+              Végleges törlés
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-2 text-sm">
+          {toDelete?.length === 1 ? (
+            <p>
+              <strong>{toDelete[0]!.name}</strong> törlődik az adatbázisból.
+            </p>
+          ) : (
+            <p>A kijelölt {toDelete?.length} tétel törlődik az adatbázisból.</p>
+          )}
+          <p className="text-muted">
+            A naplóbejegyzések megmaradnak (a tápérték a bejegyzésben van eltárolva). A receptben szereplő
+            tételek kimaradnak. Ez nem vonható vissza.
+          </p>
         </div>
-      )}
-      <div className="pb-1" />
+      </Sheet>
+
+      <Sheet open={!!imported} onClose={() => setImported(null)} title="Import eredménye">
+        {imported && (
+          <div className="space-y-3 text-sm" data-testid="import-result">
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="brand">{imported.created} új</Badge>
+              <Badge tone="blue">{imported.updated} frissítve</Badge>
+              {imported.failedCount > 0 && <Badge tone="red">{imported.failedCount} hibás</Badge>}
+            </div>
+            {imported.failed.length > 0 && (
+              <Alert tone="warn">
+                <ul className="space-y-1">
+                  {imported.failed.map((f) => (
+                    <li key={f.index}>
+                      <strong>
+                        {f.index + 1}. {f.name ?? 'névtelen'}:
+                      </strong>{' '}
+                      {f.error}
+                    </li>
+                  ))}
+                </ul>
+              </Alert>
+            )}
+          </div>
+        )}
+      </Sheet>
 
       <Sheet
         open={mergeOpen}
@@ -206,7 +475,7 @@ export function AdminFoodsSection() {
         title="Összevonás"
         footer={
           <Button
-            className="w-full"
+            block
             loading={merge.isPending}
             disabled={!target}
             onClick={() =>
@@ -254,6 +523,6 @@ export function AdminFoodsSection() {
           </fieldset>
         </div>
       </Sheet>
-    </Card>
+    </div>
   );
 }

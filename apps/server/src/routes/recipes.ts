@@ -88,7 +88,7 @@ export async function recipeRoutes(app: FastifyInstance) {
         foodId = (
           await tx
             .insert(foods)
-            .values({ ownerId: userId, ...foodValues })
+            .values({ ownerId: userId, verified: true, ...foodValues })
             .returning({ id: foods.id })
         )[0]!.id;
 

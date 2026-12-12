@@ -21,7 +21,6 @@ export interface MeUser {
   role: 'admin' | 'user';
   /** helyreállító kóddal lépett be – új passkey-t kell regisztrálnia */
   recovery: boolean;
-  storeImages: boolean;
 }
 
 export interface AuthStatus {

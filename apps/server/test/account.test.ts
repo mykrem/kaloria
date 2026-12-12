@@ -251,7 +251,7 @@ describe('átállás 1.x SQLite-ról', () => {
       expect(u).toMatchObject({ username: 'regi', role: 'admin', disabled: false });
       expect(u.createdAt.getTime()).toBe(t);
       const f = (await a2.db.select().from(foodsT))[0]!;
-      expect(f).toMatchObject({ name: 'Lecsó', kcal: 80.5, hu: true, shared: true });
+      expect(f).toMatchObject({ name: 'Lecsó', kcal: 80.5, verified: true, shared: true });
       expect((await a2.db.select().from(le))[0]).toMatchObject({ kcal: 241.5, foodId: f.id });
       expect(a2.settings.get('registrationMode')).toBe('open');
       expect(existsSync(file)).toBe(true);

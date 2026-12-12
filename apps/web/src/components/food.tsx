@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { BadgeCheck, Bot, Database, Globe, ScanLine, ChefHat } from 'lucide-react';
+import { BadgeCheck, Bot, Database, Globe, PenLine, ScanLine, ChefHat } from 'lucide-react';
 import {
   availableUnits,
   NUTRIENT_KEYS,
@@ -19,7 +19,7 @@ const SOURCE_STYLE: Record<
   FoodSource,
   { tone: 'brand' | 'blue' | 'amber' | 'violet' | 'neutral'; icon: typeof Globe }
 > = {
-  own: { tone: 'brand', icon: BadgeCheck },
+  own: { tone: 'neutral', icon: PenLine },
   label: { tone: 'blue', icon: ScanLine },
   off: { tone: 'amber', icon: Globe },
   usda: { tone: 'neutral', icon: Database },
@@ -35,6 +35,16 @@ export function SourceBadge({ source, confidence }: { source: FoodSource; confid
     <Badge tone={s.tone} title={`${l.title}${conf}`}>
       <s.icon className="h-3 w-3" aria-hidden />
       {l.label}
+    </Badge>
+  );
+}
+
+/** Ellenőrzött tápérték: felhasználó vitte fel vagy ellenőrizte. */
+export function VerifiedBadge() {
+  return (
+    <Badge tone="brand" title="Ellenőrzött tápérték – felhasználó vitte fel vagy ellenőrizte">
+      <BadgeCheck className="h-3 w-3" aria-hidden />
+      Ellenőrzött
     </Badge>
   );
 }

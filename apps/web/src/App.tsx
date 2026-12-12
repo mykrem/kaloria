@@ -8,8 +8,8 @@ import { RegisterPage } from './pages/auth/Register';
 import { RecoveryPage } from './pages/auth/Recovery';
 import { ProfilePage } from './pages/settings/Profile';
 import { PasskeysPage } from './pages/settings/Passkeys';
-import { SearchPage } from './pages/Search';
 import { FoodFormPage } from './pages/FoodForm';
+import { VerifyFoodPage } from './pages/VerifyFood';
 import { DiaryPage } from './pages/Diary';
 import { CapturePage } from './pages/Capture';
 import { DataPage } from './pages/settings/Data';
@@ -20,6 +20,19 @@ import { RecipeEditPage, RecipesPage } from './pages/Recipes';
 const StatsPage = lazy(() => import('./pages/Stats'));
 const BodyPage = lazy(() => import('./pages/Body').then((m) => ({ default: m.BodyPage })));
 const AdminPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminPage })));
+const AdminUpdatePage = lazy(() =>
+  import('./pages/admin/Admin').then((m) => ({ default: m.AdminUpdatePage })),
+);
+const AdminSystemPage = lazy(() =>
+  import('./pages/admin/Admin').then((m) => ({ default: m.AdminSystemPage })),
+);
+const AdminAiPage = lazy(() => import('./pages/admin/Admin').then((m) => ({ default: m.AdminAiPage })));
+const AdminUsersPage = lazy(() =>
+  import('./pages/admin/AdminUsers').then((m) => ({ default: m.AdminUsersPage })),
+);
+const AdminFoodsPage = lazy(() =>
+  import('./pages/admin/AdminFoods').then((m) => ({ default: m.AdminFoodsPage })),
+);
 
 function Splash() {
   return (
@@ -93,7 +106,7 @@ const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <DiaryPage /> },
-          { path: 'kereses', element: <SearchPage /> },
+          { path: 'kereses', element: <AddFoodPage search /> },
           { path: 'hozzaadas', element: <AddFoodPage /> },
           { path: 'celok', element: <GoalsPage /> },
           {
@@ -109,6 +122,7 @@ const router = createBrowserRouter([
           { path: 'receptek/:id', element: <RecipeEditPage /> },
           { path: 'elelmiszer/uj', element: <FoodFormPage /> },
           { path: 'elelmiszer/:id/szerkesztes', element: <FoodFormPage /> },
+          { path: 'elelmiszer/ellenorzes/:sourceId', element: <VerifyFoodPage /> },
           { path: 'rogzites', element: <CapturePage /> },
           {
             path: 'statisztika',
@@ -121,7 +135,17 @@ const router = createBrowserRouter([
           { path: 'profil/adatok', element: <DataPage /> },
           { path: 'profil', element: <ProfilePage /> },
           { path: 'profil/passkeyek', element: <PasskeysPage /> },
-          { element: <RequireAdmin />, children: [{ path: 'admin', element: <AdminPage /> }] },
+          {
+            element: <RequireAdmin />,
+            children: [
+              { path: 'admin', element: <AdminPage /> },
+              { path: 'admin/felhasznalok', element: <AdminUsersPage /> },
+              { path: 'admin/etelek', element: <AdminFoodsPage /> },
+              { path: 'admin/ai', element: <AdminAiPage /> },
+              { path: 'admin/rendszer', element: <AdminSystemPage /> },
+              { path: 'admin/frissites', element: <AdminUpdatePage /> },
+            ],
+          },
         ],
       },
     ],

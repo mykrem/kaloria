@@ -18,15 +18,18 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
   mindig szerkeszthető javaslatként
 - 🏷️ **Tápérték-címke beolvasása** és mentése saját ételként, vonalkóddal együtt
 - 🗣️ **Szöveges vagy diktált rögzítés** („reggelire 2 tojásos rántotta és egy kakaós csiga”)
-- 🔎 **Rétegzett keresés**: saját adatbázis → Open Food Facts → USDA FoodData Central (magyar fordítással)
-- 🇭🇺 **„Csak magyar” szűrő** és az Open Food Facts magyar termékeinek letöltése a saját adatbázisba (admin)
+- 🔎 **Rétegzett keresés**: saját adatbázis → Open Food Facts (v3 API) → USDA FoodData Central (magyar fordítással),
+  a találatokból egy gombnyomással a naplóba
+- ✅ **Ellenőrzött tápértékek**: a külső adatbázisból jött tételt a címke alapján (akár beolvasva) ellenőrizni
+  kell, és ellenőrzött tételként kerül a saját adatbázisba; szűrő csak az ellenőrzött tételekre
 - 📷 **Vonalkód-olvasás** kamerával
 - 📒 Napló étkezésenként, kedvencek, legutóbbiak, másolás előző napról, víz, receptek
 - 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend
 - 📊 Statisztika (7/30/90 nap), heti AI-összefoglaló
 - 📱 Telepíthető PWA (iOS-en is), **offline rögzítés automatikus szinkronnal**, világos/sötét téma
 - 💾 Export/import (CSV, JSON), teljes fióktörlés, napi automatikus mentés 14 napos megőrzéssel
-- 🛠️ Admin felület: felhasználók, meghívók, AI-kulcs és -limitek, havi költségösszesítő, mentések
+- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (szerkesztés, összevonás, tömeges
+  törlés, JSON import/export), AI-kulcs és -limitek (0 = korlátlan), költségek, mentések, frissítés
 
 ## Telepítés (Raspberry Pi / Debian / Ubuntu)
 
@@ -143,7 +146,7 @@ Kiadás: a `vX.Y.Z` címke push-a után a CI multi-arch (amd64 + arm64) image-et
 ## Biztonság
 
 Lásd [SECURITY.md](SECURITY.md). Szigorú CSP, CSRF-védelem, rate limit, EXIF-mentes képkezelés (a képeket
-alapból nem tároljuk), titokkeresés pre-commit hookkal (secretlint) és CI-ben (gitleaks).
+elemzés után eldobjuk, nem tároljuk), titokkeresés pre-commit hookkal (secretlint) és CI-ben (gitleaks).
 
 ## Licenc
 

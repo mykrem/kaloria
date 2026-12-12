@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
-import type { FoodDto, FoodInput, SearchResult, FoodSource } from '@kaloria/shared';
+import type { FoodDto, FoodImportItem, FoodInput, SearchResult, FoodSource } from '@kaloria/shared';
 import type { Db } from '../db/index.js';
 import { favorites, foods, foodUnits, logEntries, recipeItems } from '../db/schema.js';
 import type { OpenFoodFacts } from './off.js';
@@ -88,6 +88,7 @@ export class FoodService {
         .map((u) => ({ unit: u.unit, label: u.label, grams: u.grams })),
       mine: r.ownerId === userId,
       shared: r.shared,
+      verified: r.verified,
       favorite: favs.has(r.id),
     }));
   }
@@ -107,7 +108,7 @@ export class FoodService {
   }
 
   /** Helyi keresés: saját és közösségi tételek + gyorsítótárazott külső találatok. */
-  async searchLocal(q: string, userId: string, limit = 30, huOnly = false): Promise<FoodRow[]> {
+  async searchLocal(q: string, userId: string, limit = 30, verifiedOnly = false): Promise<FoodRow[]> {
     const norm = normalizeName(q);
     if (!norm) return [];
     // a nameNorm a nevet és a márkát is tartalmazza; % és _ nem lehet a mintában
@@ -122,10 +123,11 @@ export class FoodService {
     return await this.d.db
       .select()
       .from(foods)
-      .where(and(this.visible(userId), ...conds, huOnly ? eq(foods.hu, true) : undefined))
+      .where(and(this.visible(userId), ...conds, verifiedOnly ? eq(foods.verified, true) : undefined))
       .orderBy(
-        // előre: a saját, a név elején egyező, a saját forrású, a megbízhatóbb, a rövidebb nevű
+        // előre: a saját, az ellenőrzött, a név elején egyező, a saját forrású, a megbízhatóbb, a rövidebb nevű
         desc(sql`${foods.ownerId} = ${userId}`),
+        desc(foods.verified),
         desc(sql`${foods.nameNorm} like ${prefix}`),
         desc(sql`${foods.source} in ('own','label','recipe')`),
         desc(foods.confidence),
@@ -160,7 +162,6 @@ export class FoodService {
       imageUrl: f.imageUrl,
       externalId: f.externalId,
       lang: f.lang,
-      hu: f.hu,
       shared: true,
       fetchedAt: new Date(),
     };
@@ -184,19 +185,20 @@ export class FoodService {
   async search(
     q: string,
     userId: string,
-    opts: { external?: boolean; hu?: boolean } = {},
+    opts: { external?: boolean; verified?: boolean } = {},
   ): Promise<SearchResult> {
     const sources: SearchResult['sources'] = [];
-    const hu = Boolean(opts.hu);
-    const local = await this.searchLocal(q, userId, 30, hu);
+    const verifiedOnly = Boolean(opts.verified);
+    const local = await this.searchLocal(q, userId, 30, verifiedOnly);
     const seen = new Set(local.map((r) => r.id));
     const rows = [...local];
     sources.push({ source: 'own', count: local.length });
 
-    const wantExternal = opts.external !== false && normalizeName(q).length >= 3;
+    // „Ellenőrzött tápértékek”: csak a felhasználói tételek, külső forrás nélkül
+    const wantExternal = !verifiedOnly && opts.external !== false && normalizeName(q).length >= 3;
     if (wantExternal && local.filter((r) => r.source !== 'usda').length < 8) {
       try {
-        const offItems = await this.d.off.search(q, 20, hu);
+        const offItems = await this.d.off.search(q, 20);
         let added = 0;
         for (const f of offItems) {
           const row = await this.upsertExternal(f);
@@ -213,8 +215,7 @@ export class FoodService {
       }
     }
 
-    // az USDA amerikai adatbázis: a magyar szűrőnél kimarad
-    if (wantExternal && !hu && this.d.usda.configured && rows.length < 10) {
+    if (wantExternal && this.d.usda.configured && rows.length < 10) {
       try {
         const en = isLikelyEnglish(q) ? q : ((await this.d.translate?.(q)) ?? null);
         if (en) {
@@ -235,14 +236,31 @@ export class FoodService {
         sources.push({ source: 'usda', count: 0, error: (e as Error).message });
       }
     }
-    return { items: await this.toDto(rows.slice(0, 50), userId), sources };
+    return {
+      items: await this.toDto((await this.hideVerifiedCopies(rows, userId)).slice(0, 50), userId),
+      sources,
+    };
   }
 
-  /** Egy oldal magyar OFF-termék betöltése a helyi adatbázisba (import). */
-  async importOffPage(page: number, pageSize: number) {
-    const r = await this.d.off.listHungarian(page, pageSize);
-    for (const f of r.products) await this.upsertExternal(f);
-    return { count: r.count, received: r.received, imported: r.products.length };
+  /** A külső tétel kimarad, ha már van ellenőrzött párja (azonos vonalkód vagy név). */
+  private async hideVerifiedCopies(rows: FoodRow[], userId: string): Promise<FoodRow[]> {
+    const ext = rows.filter((r) => !r.verified && (r.source === 'off' || r.source === 'usda'));
+    if (ext.length === 0) return rows;
+    const codes = ext.map((r) => r.barcode).filter((c): c is string => Boolean(c));
+    const names = ext.map((r) => r.nameNorm);
+    const twins = await this.d.db
+      .select({ barcode: foods.barcode, nameNorm: foods.nameNorm })
+      .from(foods)
+      .where(
+        and(
+          eq(foods.verified, true),
+          this.visible(userId),
+          or(codes.length ? inArray(foods.barcode, codes) : undefined, inArray(foods.nameNorm, names)),
+        ),
+      );
+    const tc = new Set(twins.map((t) => t.barcode).filter(Boolean));
+    const tn = new Set(twins.map((t) => t.nameNorm));
+    return rows.filter((r) => !ext.includes(r) || !((r.barcode && tc.has(r.barcode)) || tn.has(r.nameNorm)));
   }
 
   /** Vonalkód: helyi (saját/címke előnyben) → Open Food Facts. */
@@ -253,6 +271,7 @@ export class FoodService {
         .from(foods)
         .where(and(eq(foods.barcode, code), this.visible(userId)))
         .orderBy(
+          desc(foods.verified),
           desc(sql`${foods.ownerId} = ${userId}`),
           desc(sql`${foods.source} in ('label','own')`),
           desc(foods.confidence),
@@ -260,7 +279,10 @@ export class FoodService {
         .limit(1)
     )[0];
     const fresh =
-      local && (local.source !== 'off' || Date.now() - (local.fetchedAt?.getTime() ?? 0) < 30 * 86400_000);
+      local &&
+      (local.verified ||
+        local.source !== 'off' ||
+        Date.now() - (local.fetchedAt?.getTime() ?? 0) < 30 * 86400_000);
     if (local && fresh) return { food: (await this.toDto([local], userId))[0]! };
     try {
       const ext = await this.d.off.byBarcode(code);
@@ -301,6 +323,8 @@ export class FoodService {
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
             shared: input.shared,
+            // amit a felhasználó maga visz fel vagy ellenőriz, az ellenőrzött; az AI-becslés nem
+            verified: input.verified ?? input.source !== 'ai',
           })
           .returning()
       )[0]!;
@@ -341,6 +365,8 @@ export class FoodService {
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
             shared: input.shared,
+            // szerkesztés = ellenőrzés (pl. admin egy külső tételt javít)
+            verified: input.verified ?? input.source !== 'ai',
             updatedAt: new Date(),
           })
           .where(admin ? eq(foods.id, id) : and(eq(foods.id, id), eq(foods.ownerId, userId)))
@@ -404,6 +430,108 @@ export class FoodService {
         await tx.update(foods).set({ barcode, updatedAt: new Date() }).where(eq(foods.id, targetId));
       return { merged: ids.length, entries };
     });
+  }
+
+  /** Admin-export: a tételek importálható formában (egyedi mértékegységekkel). */
+  async exportItems(ids: string[]): Promise<(FoodImportItem & { id: string })[]> {
+    const out: (FoodImportItem & { id: string })[] = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const rows = await this.d.db.select().from(foods).where(inArray(foods.id, part));
+      const units = await this.d.db.select().from(foodUnits).where(inArray(foodUnits.foodId, part));
+      for (const r of rows) {
+        if (r.source === 'recipe') continue; // a recept a receptekkel együtt értelmes
+        out.push({
+          id: r.id,
+          name: r.name,
+          brand: r.brand,
+          barcode: r.barcode,
+          source: r.source,
+          verified: r.verified,
+          shared: r.shared,
+          basis: r.basis,
+          kcal: r.kcal,
+          protein: r.protein,
+          carbs: r.carbs,
+          sugar: r.sugar,
+          fat: r.fat,
+          satFat: r.satFat,
+          fiber: r.fiber,
+          salt: r.salt,
+          servingSize: r.servingSize,
+          servingLabel: r.servingLabel,
+          density: r.density,
+          ingredients: r.ingredients,
+          allergens: r.allergens,
+          confidence: r.confidence,
+          units: units
+            .filter((u) => u.foodId === r.id)
+            .map((u) => ({ unit: u.unit, label: u.label, grams: u.grams })),
+        });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Admin-import egy tétele: létező azonosítónál módosítás (a tulajdonos marad), egyébként új tétel
+   * az admin nevén. A forrás és az ellenőrzött jelző a fájlból jön.
+   */
+  async importItem(item: FoodImportItem, adminId: string): Promise<'created' | 'updated'> {
+    const { id, source, ...rest } = item;
+    const input = { ...rest, source: source === 'off' || source === 'usda' ? 'own' : source } as FoodInput;
+    const exists = id ? await this.getRow(id) : undefined;
+    if (exists && exists.source === 'recipe')
+      throw new MergeError('Recepthez tartozó tétel nem írható felül.');
+    const dto = exists
+      ? await this.update(exists.id, input, adminId, true)
+      : await this.create(input, adminId);
+    await this.d.db
+      .update(foods)
+      .set({
+        source,
+        verified: item.verified ?? (source !== 'ai' && source !== 'off' && source !== 'usda'),
+        ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
+      })
+      .where(eq(foods.id, dto!.id));
+    return exists ? 'updated' : 'created';
+  }
+
+  /** Admin: tömeges törlés; a receptben használt tétel kimarad (a napló pillanatképe megmarad). */
+  async bulkDelete(ids: string[]): Promise<{ deleted: number; skipped: { id: string; name: string }[] }> {
+    let deleted = 0;
+    const skipped: { id: string; name: string }[] = [];
+    const used = new Set(
+      (
+        await this.d.db
+          .select({ id: recipeItems.foodId })
+          .from(recipeItems)
+          .where(inArray(recipeItems.foodId, ids))
+      ).map((r) => r.id),
+    );
+    const rows = await this.d.db
+      .select({ id: foods.id, name: foods.name, source: foods.source })
+      .from(foods)
+      .where(inArray(foods.id, ids));
+    const del = rows.filter((r) => {
+      // a recept saját élelmiszer-sorát a recept törlése viszi
+      const keep = used.has(r.id) || r.source === 'recipe';
+      if (keep) skipped.push({ id: r.id, name: r.name });
+      return !keep;
+    });
+    if (del.length)
+      deleted = (
+        await this.d.db
+          .delete(foods)
+          .where(
+            inArray(
+              foods.id,
+              del.map((r) => r.id),
+            ),
+          )
+          .returning({ id: foods.id })
+      ).length;
+    return { deleted, skipped };
   }
 
   /** Törlés: ha naplóbejegyzés hivatkozik rá, a napló pillanatképe megmarad (food_id → NULL). */

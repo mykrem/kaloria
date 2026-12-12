@@ -39,7 +39,6 @@ export function toMe(u: SessionUser): MeUser {
     displayName: u.displayName,
     role: u.role,
     recovery: u.recovery,
-    storeImages: u.storeImages,
   };
 }
 

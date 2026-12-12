@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { and, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -20,9 +18,9 @@ import {
   type LabelAnalysis,
   type MealAnalysis,
 } from '@kaloria/shared';
-import { aiSummaries, bodyMetrics, images, logEntries, users } from '../db/schema.js';
+import { aiSummaries, bodyMetrics, logEntries, users } from '../db/schema.js';
 import { encryptSecret, maskSecret } from '../lib/crypto.js';
-import { cleanImage, toDataUrl, type CleanImage } from '../lib/image.js';
+import { cleanImage, toDataUrl } from '../lib/image.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { goalFor } from './diary.js';
@@ -108,19 +106,6 @@ export async function aiRoutes(app: FastifyInstance) {
     }
   });
 
-  async function maybeStore(userId: string, img: CleanImage, kind: 'photo' | 'label') {
-    const u = (await db.select({ s: users.storeImages }).from(users).where(eq(users.id, userId)))[0];
-    if (!u?.s) return null; // alapértelmezés: a kép csak a memóriában létezik, elemzés után eldobjuk
-    const id = crypto.randomUUID();
-    const ext = img.mime === 'image/png' ? 'png' : img.mime === 'image/webp' ? 'webp' : 'jpg';
-    const dir = resolve(app.config.DATA_DIR, 'images', userId);
-    await mkdir(dir, { recursive: true });
-    const rel = join('images', userId, `${id}.${ext}`);
-    await writeFile(resolve(app.config.DATA_DIR, rel), img.data, { mode: 0o600 });
-    await db.insert(images).values({ id, userId, path: rel, kind, bytes: img.data.length });
-    return id;
-  }
-
   app.get('/api/ai/status', pre, async (req): Promise<AiStatus> => {
     const uid = req.user!.id;
     const key = await llm.keyFor(uid);
@@ -130,7 +115,6 @@ export async function aiRoutes(app: FastifyInstance) {
       allowUserKeys: app.settings.get('allowUserKeys'),
       limit: await llm.limitFor(uid),
       usedToday: await llm.usedToday(uid),
-      storeImages: req.user!.storeImages,
     };
   });
 
@@ -147,9 +131,8 @@ export async function aiRoutes(app: FastifyInstance) {
       schema: MealAnalysisSchema,
       schemaName: 'meal_analysis',
     });
-    const imageId = await maybeStore(req.user!.id, img, 'photo');
     const analysis = checkMeal(r.data);
-    return { analysis, totals: sumNutrients(analysis.items), model: r.model, imageId };
+    return { analysis, totals: sumNutrients(analysis.items), model: r.model };
   });
 
   app.post('/api/ai/label', { ...pre, bodyLimit: 12 * 1024 * 1024, config: aiLimit }, async (req) => {
@@ -165,8 +148,7 @@ export async function aiRoutes(app: FastifyInstance) {
       schema: LabelAnalysisSchema,
       schemaName: 'label_analysis',
     });
-    const imageId = await maybeStore(req.user!.id, img, 'label');
-    return { label: checkLabel(r.data), model: r.model, imageId };
+    return { label: checkLabel(r.data), model: r.model };
   });
 
   app.post('/api/ai/text', { ...pre, config: aiLimit }, async (req) => {
@@ -294,7 +276,6 @@ export async function aiRoutes(app: FastifyInstance) {
   app.put('/api/account/settings', pre, async (req) => {
     const b = parse(
       z.object({
-        storeImages: z.boolean().optional(),
         displayName: z.string().trim().max(60).nullable().optional(),
       }),
       req.body,

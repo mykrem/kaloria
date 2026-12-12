@@ -1,20 +1,24 @@
 import { useNavigate, useSearchParams } from 'react-router';
-import { todayISO } from '@kaloria/shared';
+import { todayISO, type LogEntryDto } from '@kaloria/shared';
 import { SearchPage } from './Search';
 import { QuickLists } from '../components/QuickLists';
-import { defaultMealId, useDay, useSaveEntry } from '../lib/diary';
+import { defaultMealId, useDay, useDeleteEntry, useSaveEntry } from '../lib/diary';
 import { useToast } from '../components/toast';
 import { date as fmtDate } from '../lib/format';
 import { parseISODate } from '@kaloria/shared';
 import { cn } from '../lib/cn';
 
-/** Hozzáadás a naplóhoz: étkezésválasztó + kereső, üres mezőnél legutóbbiak és kedvencek. */
-export function AddFoodPage() {
+/**
+ * Hozzáadás a naplóhoz: étkezésválasztó + kereső, üres mezőnél top / legutóbbi / kedvenc ételek.
+ * `search`: a Keresés fül – ugyanez, de hozzáadás után az oldalon marad.
+ */
+export function AddFoodPage({ search = false }: { search?: boolean }) {
   const [params, setParams] = useSearchParams();
   const date = params.get('datum') ?? todayISO();
   const day = useDay(date);
   const meal = params.get('etkezes') ?? defaultMealId(day.data);
   const save = useSaveEntry();
+  const remove = useDeleteEntry();
   const nav = useNavigate();
   const toast = useToast();
   const meals = day.data?.meals.filter((m) => !m.archived) ?? [];
@@ -47,21 +51,39 @@ export function AddFoodPage() {
 
   return (
     <SearchPage
-      title={mealName ? `${mealName} hozzáadása` : 'Hozzáadás'}
-      subtitle={date === todayISO() ? 'Ma' : fmtDate(parseISODate(date))}
+      title={search ? 'Keresés' : mealName ? `${mealName} hozzáadása` : 'Hozzáadás'}
+      subtitle={
+        search
+          ? `Hozzáadás: ${mealName ?? 'napló'} · ${date === todayISO() ? 'ma' : fmtDate(parseISODate(date))}`
+          : date === todayISO()
+            ? 'Ma'
+            : fmtDate(parseISODate(date))
+      }
       header={header}
-      onAdd={async ({ food, amount, unit }) => {
+      onAdd={async ({ food, amount, unit, quick }) => {
+        const id = crypto.randomUUID();
         await save.mutateAsync({
-          input: { id: crypto.randomUUID(), date, mealTypeId: meal, foodId: food.id, amount, unit },
+          input: { id, date, mealTypeId: meal, foodId: food.id, amount, unit },
           food,
         });
-        toast(`${food.name} hozzáadva${mealName ? ` – ${mealName}` : ''}`);
+        const where = mealName ? ` – ${mealName}` : '';
+        if (quick || search) {
+          // az oldalon maradunk: több étel is felvehető egymás után
+          toast(`${food.name} hozzáadva${where}`, 'success', {
+            label: 'Visszavonás',
+            onClick: () => remove.mutate({ id, date } as LogEntryDto),
+          });
+          return;
+        }
+        toast(`${food.name} hozzáadva${where}`);
         nav(date === todayISO() ? '/' : `/?datum=${date}`);
       }}
-      emptyContent={(open) => (
+      emptyContent={(open, quick) => (
         <QuickLists
           open={open}
+          onQuickAdd={quick}
           onAi={() => nav(`/rogzites?datum=${date}${meal ? `&etkezes=${meal}` : ''}`)}
+          addToDb={search}
         />
       )}
     />

@@ -1,5 +1,6 @@
 /**
  * Open Food Facts kliens.
+ * API: termék – v3 (`/api/v3/product`), keresés – Search-a-licious (search.openfoodfacts.org), a legfrissebb végpontok.
  * Feltételek: egyedi User-Agent, termék-lekérés ≤100/perc, keresés ≤10/perc (https://openfoodfacts.github.io/openfoodfacts-server/api/).
  * Adatlicenc: ODbL – a felületen forrásmegjelöléssel jelenítjük meg.
  */
@@ -7,9 +8,8 @@ import { kcalFromMacros } from '@kaloria/shared';
 import { fetchWithRetry, LruCache, RateLimiter, UpstreamError } from '../lib/http.js';
 import type { ExternalFood } from './types.js';
 
-const PRODUCT_URL = 'https://world.openfoodfacts.org/api/v2/product/';
+const PRODUCT_URL = 'https://world.openfoodfacts.org/api/v3/product/';
 const SEARCH_URL = 'https://search.openfoodfacts.org/search';
-const V2_SEARCH_URL = 'https://world.openfoodfacts.org/api/v2/search';
 const FIELDS = [
   'code',
   'product_name',
@@ -142,7 +142,6 @@ export function mapOffProduct(p: OffProduct): ExternalFood | null {
     allergens: allergens || null,
     imageUrl: p.image_front_small_url?.startsWith('https://') ? p.image_front_small_url : null,
     lang: p.lang ?? null,
-    hu: isHu(p),
   };
 }
 
@@ -167,44 +166,15 @@ export class OpenFoodFacts {
       headers: this.headers(),
       timeoutMs: 8000,
     });
+    // v3: 404 + status "failure" (product_not_found / invalid_code), siker: "success" vagy "success_with_warnings"
     if (res.status === 404) return null;
     if (!res.ok) throw new UpstreamError(`Open Food Facts hiba (${res.status})`, res.status);
-    const body = (await res.json()) as { status?: number; product?: OffProduct };
-    if (body.status !== 1 || !body.product) return null;
+    const body = (await res.json()) as { status?: string; product?: OffProduct };
+    if (!body.status?.startsWith('success') || !body.product) return null;
     return mapOffProduct({ ...body.product, code: body.product.code ?? code });
   }
 
-  /**
-   * Magyarországon kapható termékek lapozva, népszerűség szerint (`countries_tags_en=hungary`).
-   * A v2 keresés is a 10/perc keresési korlátba számít – a hívó (import) ütemez.
-   */
-  async listHungarian(
-    page: number,
-    pageSize = 100,
-  ): Promise<{ count: number; received: number; products: ExternalFood[] }> {
-    const url = new URL(V2_SEARCH_URL);
-    url.searchParams.set('countries_tags_en', 'hungary');
-    url.searchParams.set('page', String(page));
-    url.searchParams.set('page_size', String(pageSize));
-    url.searchParams.set('sort_by', 'unique_scans_n');
-    url.searchParams.set('fields', FIELDS);
-    const res = await this.fetchImpl(url.toString(), {
-      headers: this.headers(),
-      timeoutMs: 30_000,
-      retries: 2,
-    });
-    if (!res.ok) throw new UpstreamError(`Open Food Facts hiba (${res.status})`, res.status);
-    const body = (await res.json()) as { count?: number; products?: OffProduct[] };
-    const products = (body.products ?? [])
-      .map((p) => mapOffProduct(p))
-      .filter((f): f is ExternalFood => f !== null)
-      .map((f) => ({ ...f, hu: true }));
-    return { count: body.count ?? 0, received: body.products?.length ?? 0, products };
-  }
-
-  async search(q: string, pageSize = 20, huOnly = false): Promise<ExternalFood[]> {
-    // csak magyar: több találatot kérünk, és utólag szűrünk (countries_tags / magyar név / 599)
-    if (huOnly) return (await this.search(q, 50)).filter((f) => f.hu).slice(0, pageSize);
+  async search(q: string, pageSize = 20): Promise<ExternalFood[]> {
     const key = `${q.toLowerCase()}|${pageSize}`;
     const hit = this.searchCache.get(key);
     if (hit) return hit;

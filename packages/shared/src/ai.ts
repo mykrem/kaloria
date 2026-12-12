@@ -68,9 +68,9 @@ export interface AiStatus {
   /** a felhasználó saját kulcsot használ (nincs napi limit) */
   ownKey: boolean;
   allowUserKeys: boolean;
+  /** 0 = korlátlan */
   limit: number;
   usedToday: number;
-  storeImages: boolean;
 }
 
 export const AI_IMAGE_MAX_BYTES = 8 * 1024 * 1024;

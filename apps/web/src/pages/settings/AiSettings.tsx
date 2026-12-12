@@ -5,14 +5,16 @@ import { api, errorMessage } from '../../lib/api';
 import { num } from '../../lib/format';
 import { Alert, Button, Card, Field } from '../../components/ui';
 import { useToast } from '../../components/toast';
-import { useSetMe, useMe } from '../../auth/useAuth';
 
-/** Felhasználói AI-beállítások: képek tárolása, saját Groq-kulcs. */
+/** Felhasználói AI-beállítások: napi keret (ha van), saját Groq-kulcs. */
+export function aiSettingsVisible(st: AiStatus | undefined) {
+  // 0 = korlátlan: nincs mit számolni; saját kulcs nélkül nincs mit beállítani
+  return Boolean(st && (st.allowUserKeys || (st.configured && !st.ownKey && st.limit > 0)));
+}
+
 export function AiSettings() {
   const qc = useQueryClient();
   const toast = useToast();
-  const me = useMe();
-  const setMe = useSetMe();
   const status = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api<AiStatus>('/ai/status') });
   const own = useQuery({
     queryKey: ['ai', 'ownkey'],
@@ -21,15 +23,6 @@ export function AiSettings() {
   const [key, setKey] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
-  const store = useMutation({
-    mutationFn: (v: boolean) =>
-      api('/account/settings', { method: 'PUT', body: { storeImages: v } }).then(() => v),
-    onSuccess: (v) => {
-      if (me.data) setMe({ ...me.data, storeImages: v });
-      void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
-    },
-    onError: (e) => toast(errorMessage(e), 'error'),
-  });
   const saveKey = useMutation({
     mutationFn: (k: string | null) => api('/account/ai-key', { method: 'PUT', body: { key: k } }),
     onSuccess: () => {
@@ -44,8 +37,8 @@ export function AiSettings() {
   const st = status.data;
   return (
     <Card className="space-y-4">
-      {st && (
-        <p className="text-sm text-muted">
+      {st && (st.ownKey || !st.configured || st.limit > 0) && (
+        <p className="text-sm text-muted" data-testid="ai-usage">
           {!st.configured
             ? 'Az AI-funkciók nincsenek beállítva.'
             : st.ownKey
@@ -53,20 +46,6 @@ export function AiSettings() {
               : `Ma ${num(st.usedToday)} / ${num(st.limit)} AI-elemzést használtál.`}
         </p>
       )}
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-5 w-5 accent-brand-600"
-          checked={me.data?.storeImages ?? false}
-          onChange={(e) => store.mutate(e.target.checked)}
-        />
-        <span>
-          <span className="block font-medium">Képek megőrzése</span>
-          <span className="block text-muted">
-            Alapból az elemzett fotókat nem tároljuk. Bekapcsolva metaadatok nélkül a szerveren maradnak.
-          </span>
-        </span>
-      </label>
       {st?.allowUserKeys && (
         <div className="space-y-2">
           <Field
@@ -79,7 +58,11 @@ export function AiSettings() {
             autoComplete="off"
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            hint="A saját kulccsal végzett elemzésekre nem vonatkozik a napi limit."
+            hint={
+              st.limit > 0
+                ? 'A saját kulccsal végzett elemzésekre nem vonatkozik a napi limit.'
+                : 'A saját kulccsal a te Groq-fiókod költségére elemzel.'
+            }
           />
           {err && <Alert tone="error">{err}</Alert>}
           <div className="flex gap-2">

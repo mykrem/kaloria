@@ -38,9 +38,11 @@ const fmt = (v: number | null | undefined) => (v == null ? '' : String(v).replac
 export function FoodFormPage({
   prefill,
   onSaved,
+  submitLabel,
 }: {
   prefill?: FoodPrefill;
   onSaved?: (f: FoodDto) => void;
+  submitLabel?: string;
 }) {
   const { id } = useParams();
   const [params] = useSearchParams();
@@ -134,6 +136,7 @@ export function FoodFormPage({
       void qc.invalidateQueries({ queryKey: ['search'] });
       toast(editing ? 'Mentve' : 'Élelmiszer hozzáadva');
       if (onSaved) onSaved(f);
+      else if (params.get('vissza')?.startsWith('/admin')) nav(params.get('vissza')!, { replace: true });
       else nav(`/kereses?q=${encodeURIComponent(f.name)}&mutat=${f.id}`, { replace: true });
     },
     onError: (e) => setError(errorMessage(e)),
@@ -144,7 +147,8 @@ export function FoodFormPage({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['search'] });
       toast('Törölve');
-      nav('/kereses', { replace: true });
+      // az adminból nyitva oda térünk vissza (az ételadatbázis fülre)
+      nav(params.get('vissza')?.startsWith('/admin') ? params.get('vissza')! : '/kereses', { replace: true });
     },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
@@ -160,7 +164,7 @@ export function FoodFormPage({
         save.mutate();
       }}
     >
-      {!prefill && <PageHeader title={editing ? 'Élelmiszer szerkesztése' : 'Új élelmiszer'} />}
+      {!prefill && <PageHeader title={editing ? 'Élelmiszer szerkesztése' : 'Új élelmiszer'} back />}
       {error && <Alert tone="error">{error}</Alert>}
       <Card className="space-y-4">
         <Field label="Név" value={name} onChange={(e) => setName(e.target.value)} required maxLength={160} />
@@ -287,7 +291,7 @@ export function FoodFormPage({
           loading={save.isPending}
           icon={!editing && <Plus className="h-5 w-5" />}
         >
-          {editing ? 'Mentés' : 'Mentés az adatbázisba'}
+          {submitLabel ?? (editing ? 'Mentés' : 'Mentés az adatbázisba')}
         </Button>
       </div>
     </form>

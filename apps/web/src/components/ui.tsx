@@ -7,7 +7,8 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, Info, Loader2, X } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { cn } from '../lib/cn';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -269,18 +270,36 @@ export function PageHeader({
   subtitle,
   action,
   sticky = true,
+  back,
 }: {
   title: string;
   subtitle?: ReactNode;
   action?: ReactNode;
   /** alapból rögzített; ha a szülő maga rögzíti (pl. keresősávval együtt), false */
   sticky?: boolean;
+  /** vissza gomb: true = előző oldal, szöveg = ez az útvonal */
+  back?: boolean | string;
 }) {
+  const nav = useNavigate();
   return (
     <header
       className={cn('flex items-end justify-between gap-3 pb-3 pt-3', sticky ? `${STICKY_TOP} px-5` : 'px-1')}
     >
-      <div>
+      {back && (
+        <button
+          type="button"
+          aria-label="Vissza"
+          onClick={() => {
+            if (typeof back === 'string') void nav(back);
+            else if (window.history.length > 1) void nav(-1);
+            else void nav('/');
+          }}
+          className="-ml-2 mb-0.5 self-end rounded-full p-2 text-muted hover:bg-black/5 dark:hover:bg-white/10"
+        >
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+      )}
+      <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>

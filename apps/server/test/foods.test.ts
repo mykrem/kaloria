@@ -132,7 +132,7 @@ describe('élelmiszer API', () => {
     expect(r1.food).toMatchObject({ name: 'Trappista sajt', source: 'off' });
     expect(offFetch).toHaveBeenCalledTimes(1);
     const [url, init] = offFetch.mock.calls[0]!;
-    expect(String(url)).toContain('/api/v2/product/5998817311110');
+    expect(String(url)).toContain('/api/v3/product/5998817311110');
     expect((init as RequestInit).headers).toMatchObject({ 'User-Agent': 'Kaloria-test/1.0' });
     const r2 = (await c.get('/api/foods/barcode/5998817311110')).json();
     expect(r2.food.id).toBe(r1.food.id);
@@ -141,7 +141,7 @@ describe('élelmiszer API', () => {
 
   it('vonalkód: hibás ellenőrzőjegy és ismeretlen termék', async () => {
     expect((await c.get('/api/foods/barcode/5998817311111')).statusCode).toBe(400);
-    offFetch.mockResolvedValue(json({ status: 0 }));
+    offFetch.mockResolvedValue(json({ status: 'failure', result: { id: 'product_not_found' } }, 404));
     expect((await c.get('/api/foods/barcode/4006381333931')).json().food).toBeNull();
   });
 

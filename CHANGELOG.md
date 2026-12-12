@@ -5,6 +5,33 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
+### Új
+
+- **Gyors hozzáadás a keresésből:** minden találat (és a top / legutóbbi / kedvenc lista) mellett „+” gomb, ami
+  az alapmennyiséggel (adag / darab / 100 g, illetve a legutóbbi mennyiséggel) azonnal a naplóba teszi –
+  visszavonható. A Keresés fülön is választható az étkezés, és hozzáadás után az oldalon marad.
+- **Ellenőrzött tápértékek:** új jelző az ételeken. A felhasználók által felvitt tételek ellenőrzöttek; a külső
+  adatbázisból (Open Food Facts, USDA) jött tételnél felugró ablak kéri az ellenőrzést. Az ellenőrző
+  szerkesztőben a csomagolás címkéje be is olvasható (AI), mentéskor ellenőrzött tételként a saját adatbázisba
+  kerül, és onnantól a vonalkód és a keresés is ezt adja.
+- **„Ellenőrzött tápértékek” szűrő** a keresőben (a „Csak magyar” helyett): csak a felhasználói tételek.
+- **Admin aloldalak:** Felhasználók (regisztráció, meghívók), Ételadatbázis, AI, Rendszer és mentések, Frissítés.
+- **Ételadatbázis (admin):** fülek (ellenőrzött / külső / mind), kuka ikon minden sor mellett, tömeges
+  kijelölés, törlés, ellenőrzöttnek jelölés, összevonás, JSON export (szűrő vagy kijelölés szerint) és import
+  (azonosító alapján frissít, egyébként új tétel). Törlés után a lista ugyanott marad.
+
+### Módosítva
+
+- **0-s AI-limit = korlátlan:** ilyenkor a felhasználók nem látnak AI-számlálót.
+- Open Food Facts: a termék-lekérés a v3 API-t használja (a keresés a Search-a-licious végpontot).
+- A „Képek megőrzése” beállítás megszűnt: az elemzett fotók elemzés után mindig eldobódnak.
+
+### Eltávolítva
+
+- Az Open Food Facts magyar termékeinek tömeges letöltése (admin) és a „Csak magyar” szűrő.
+
 ## [2.0.0] - 2026-12-12
 
 ### Módosítva (nem visszafelé kompatibilis)
@@ -197,7 +224,8 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 - A JSON-import mérethatára 30 MB-ról 10 MB-ra csökkent.
 
-[Unreleased]: https://github.com/mykrem/kaloria/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/mykrem/kaloria/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/mykrem/kaloria/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/mykrem/kaloria/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/mykrem/kaloria/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/mykrem/kaloria/compare/v1.3.0...v1.4.0

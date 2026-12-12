@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AiStatus } from '@kaloria/shared';
 import {
   ChefHat,
   ChevronRight,
@@ -14,7 +15,7 @@ import {
 import { useMe, useSetMe } from '../../auth/useAuth';
 import { api } from '../../lib/api';
 import { Badge, Card, PageHeader, Section } from '../../components/ui';
-import { AiSettings } from './AiSettings';
+import { AiSettings, aiSettingsVisible } from './AiSettings';
 import { InstallCard } from '../../pwa';
 import { clearOutbox } from '../../lib/outbox';
 
@@ -49,6 +50,8 @@ export function ProfilePage() {
   const setMe = useSetMe();
   const nav = useNavigate();
   const qc = useQueryClient();
+  // ugyanaz a kulcs, mint az AI-beállításoknál és a rögzítésnél
+  const aiStatus = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api<AiStatus>('/ai/status') });
   const u = me.data;
   return (
     <div className="space-y-5">
@@ -100,9 +103,11 @@ export function ProfilePage() {
         )}
       </Card>
 
-      <Section title="AI">
-        <AiSettings />
-      </Section>
+      {aiSettingsVisible(aiStatus.data) && (
+        <Section title="AI">
+          <AiSettings />
+        </Section>
+      )}
 
       <button
         className="flex w-full items-center justify-center gap-2 rounded-2xl p-3 font-medium text-red-600"

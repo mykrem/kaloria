@@ -109,16 +109,17 @@ export function CapturePage() {
   }
 
   const st = status.data;
-  const left = st ? (st.ownKey ? null : Math.max(0, st.limit - st.usedToday)) : null;
+  // saját kulcs vagy 0-s limit (korlátlan): nincs számláló
+  const left = st && !st.ownKey && st.limit > 0 ? Math.max(0, st.limit - st.usedToday) : null;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="AI-rögzítés"
         subtitle={
-          left === null
+          st?.ownKey
             ? 'Saját kulccsal'
-            : st
+            : left !== null
               ? `Ma még ${num(left)} elemzés érhető el`
               : 'Fotó, címke vagy szöveg alapján'
         }

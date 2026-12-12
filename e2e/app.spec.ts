@@ -94,19 +94,28 @@ test('kézi felvitel, majd keresés ékezet nélkül', async () => {
   await page.getByRole('button', { name: 'Bezárás' }).click();
 
   await page.getByRole('searchbox').fill('turos csusza');
-  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Túrós csusza/ })).toBeVisible();
   await snap(page, '04-kereses');
 
-  // „Csak magyar” szűrő: a saját étel magyarnak számít, a választás megmarad
-  const huReq = page.waitForRequest((r) => r.url().includes('/api/foods/search') && r.url().includes('hu=1'));
-  await page.getByTestId('hu-filter').click();
-  await huReq;
-  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
+  // „Ellenőrzött tápértékek” szűrő: a saját étel ellenőrzött, a választás megmarad
+  const vReq = page.waitForRequest(
+    (r) => r.url().includes('/api/foods/search') && r.url().includes('verified=1'),
+  );
+  await page.getByTestId('verified-filter').click();
+  await vReq;
+  await expect(page.getByTestId('verified-filter')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: /^Túrós csusza/ })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Ellenőrzött', { exact: true }).first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('hu-filter').click();
-  await expect(page.getByTestId('hu-filter')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('verified-filter')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('verified-filter').click();
+  await expect(page.getByTestId('verified-filter')).toHaveAttribute('aria-checked', 'false');
+
+  // gyors hozzáadás a találatok közül, visszavonással
+  await page.getByRole('button', { name: 'Gyors hozzáadás: Túrós csusza' }).click();
+  await expect(page.getByText(/Túrós csusza hozzáadva/)).toBeVisible();
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(page.getByText(/Túrós csusza hozzáadva/)).toBeHidden();
   // üres keresőnél a top ételek és az adatbázisba felvétel
   await page.getByRole('searchbox').fill('');
   await expect(page.getByRole('tab', { name: 'Top ételeim' })).toHaveAttribute('aria-selected', 'true');
@@ -116,10 +125,11 @@ test('kézi felvitel, majd keresés ékezet nélkül', async () => {
 
 test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () => {
   const { page } = s;
+  let offFood: unknown;
   await page.route('**/api/foods/barcode/4006381333931', (route) =>
     route.fulfill({
       json: {
-        food: {
+        food: (offFood = {
           id: '00000000-0000-4000-8000-000000000001',
           name: 'Teszt müzli',
           brand: 'Próba Kft.',
@@ -144,16 +154,25 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
           units: [],
           mine: false,
           shared: true,
+          verified: false,
           favorite: false,
-        },
+        }),
       },
     }),
+  );
+  // a /api/foods/:id kérést a service worker küldi (gyorsítótáras útvonal) → kontextus szintű mock
+  await s.context.route('**/api/foods/00000000-0000-4000-8000-000000000001', (route) =>
+    route.fulfill({ json: { food: offFood } }),
   );
   await page.goto('/kereses');
   await page.getByRole('button', { name: 'Vonalkód beolvasása' }).click();
   await page.getByRole('button', { name: 'Kézi bevitel' }).click();
   await page.getByLabel(/Vonalkód száma/).fill('4006381333931');
   await page.getByRole('button', { name: 'Keresés', exact: true }).click();
+  // külső adatbázisból jött: előbb az ellenőrzést kínálja fel
+  await expect(page.getByTestId('verify-prompt')).toBeVisible();
+  await snap(page, '05a-ellenorzes-felugro');
+  await page.getByRole('button', { name: 'Megnyitás ellenőrzés nélkül' }).click();
   const dlg = page.getByRole('dialog', { name: 'Teszt müzli' });
   await expect(dlg).toBeVisible();
   await expect(dlg.getByText('OFF')).toBeVisible();
@@ -162,7 +181,26 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
   await expect(dlg.getByTestId('barcode-view')).toContainText('4006381333931');
   await expect(dlg.getByRole('img', { name: 'Vonalkód: 4006381333931' })).toBeVisible();
   await snap(page, '05-vonalkod-talalat');
+
+  // ellenőrzés: szerkesztő nézet a külső adatokkal, címkebeolvasással; mentés után ellenőrzött saját tétel
+  await dlg.getByRole('link', { name: /Nem ellenőrzött tápérték/ }).click();
+  await expect(page.getByRole('heading', { name: 'Tápérték ellenőrzése' })).toBeVisible();
+  await expect(page.getByLabel('Név')).toHaveValue('Teszt müzli');
+  await expect(page.getByLabel('Energia')).toHaveValue('380');
+  await page
+    .getByTestId('verify-label-input')
+    .setInputFiles({ name: 'cimke.png', mimeType: 'image/png', buffer: testPng() });
+  // a címke tápértékei felülírják a külsőt, a név marad
+  await expect(page.getByLabel('Energia')).toHaveValue('412');
+  await expect(page.getByLabel('Név')).toHaveValue('Teszt müzli');
+  await snap(page, '05b-ellenorzes-szerkeszto');
+  await page.getByRole('button', { name: 'Ellenőrizve – mentés' }).click();
+  const verified = page.getByRole('dialog', { name: 'Teszt müzli' });
+  await expect(verified).toBeVisible();
+  await expect(verified.getByText('Ellenőrzött', { exact: true })).toBeVisible();
+  await expect(verified.getByText('Nem ellenőrzött tápérték')).toBeHidden();
   await page.unroute('**/api/foods/barcode/**');
+  await s.context.unroute('**/api/foods/00000000-0000-4000-8000-000000000001');
 });
 
 test('célok: javaslat számítása és mentése', async () => {
@@ -188,7 +226,7 @@ test('napló: étel hozzáadása keresésből, víz', async () => {
   await page.getByRole('button', { name: 'Hozzáadás: Ebéd' }).click();
   await expect(page.getByRole('heading', { name: 'Ebéd hozzáadása' })).toBeVisible();
   await page.getByRole('searchbox').fill('turos');
-  await page.getByRole('button', { name: /Túrós csusza/ }).click();
+  await page.getByRole('button', { name: /^Túrós csusza/ }).click();
   await page.getByRole('button', { name: /Hozzáadás a naplóhoz/ }).click();
   await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Túrós csusza/ })).toBeVisible();
@@ -354,15 +392,63 @@ test('statisztika és heti AI-összefoglaló (mock Groq)', async () => {
 test('admin: mentés készítése; adatexport', async () => {
   const { page } = s;
   await page.goto('/admin');
+  await expect(page.getByTestId('admin-menu')).toBeVisible();
+  await snap(page, '11-admin-menu');
+
+  await page.getByRole('link', { name: /Rendszer és mentések/ }).click();
   await page.getByRole('button', { name: 'Mentés most' }).click();
   await expect(page.getByText('Mentés elkészült')).toBeVisible();
   await expect(page.getByRole('link', { name: /kaloria-.*\.json\.gz letöltése/ }).first()).toBeVisible();
-  await expect(page.getByText('Magyar termékek (Open Food Facts)')).toBeVisible();
+  await page.getByRole('button', { name: 'Vissza' }).click();
+
+  await page.getByRole('link', { name: /Frissítés/ }).click();
   await expect(page.getByTestId('update-card')).toBeVisible();
-  await expect(page.getByTestId('admin-foods')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Felhasználói tételek' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ellenőrzés most' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /5\s?000 termék/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Vissza' }).click();
+
+  await page.getByRole('link', { name: /Felhasználók/ }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Regisztrációs mód' })).toBeVisible();
+  await page.getByRole('button', { name: 'Vissza' }).click();
+
+  // ételadatbázis: tömeges export, import, törlés – törlés után a fülön marad
+  await page.getByRole('link', { name: /Ételadatbázis/ }).click();
+  await expect(page.getByTestId('admin-foods')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Ellenőrzött', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Túrós csusza törlése' })).toBeVisible();
+  const exp = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export (JSON)' }).click();
+  expect((await exp).suggestedFilename()).toMatch(/^kaloria-etelek-.*\.json$/);
+  await page.getByTestId('foods-import-input').setInputFiles({
+    name: 'etelek.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'kaloria-foods',
+        items: [
+          { name: 'Importált lecsó', kcal: 80, protein: 2, carbs: 6, fat: 5 },
+          { name: 'Importált pogácsa', kcal: 420, protein: 9, carbs: 45, fat: 22 },
+        ],
+      }),
+    ),
+  });
+  await expect(page.getByTestId('import-result')).toContainText('2 új');
+  await page.keyboard.press('Escape');
+  await page.getByRole('searchbox').fill('importalt');
+  await expect(page.getByRole('button', { name: 'Importált lecsó törlése' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Túrós csusza törlése' })).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Az oldal összes tételének kijelölése' }).check();
+  await expect(page.getByTestId('bulk-bar')).toContainText('2 kijelölve');
+  await snap(page, '12-admin-etelek');
+  await page.getByRole('button', { name: 'Importált lecsó törlése' }).click();
+  await page.getByRole('button', { name: 'Végleges törlés' }).click();
+  await expect(page.getByText('1 tétel törölve.')).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/etelek$/);
+  await expect(page.getByRole('button', { name: 'Importált lecsó törlése' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Importált pogácsa törlése' })).toBeVisible();
+  await expect(page.getByTestId('bulk-bar')).toContainText('1 kijelölve');
 
   const csv = await page.request.get('/api/account/export?format=csv');
   expect(csv.headers()['content-type']).toContain('text/csv');

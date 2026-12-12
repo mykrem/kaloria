@@ -1,10 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Heart, Pencil } from 'lucide-react';
-import { Link } from 'react-router';
-import type { FoodDto } from '@kaloria/shared';
+import { Heart, Pencil, ShieldCheck } from 'lucide-react';
+import { Link, useLocation } from 'react-router';
+import { needsVerification, type FoodDto } from '@kaloria/shared';
 import { Button, Sheet } from './ui';
-import { AmountPicker, ConfidenceMeter, MacroLine, NutrientTable, SourceBadge, useScaled } from './food';
+import {
+  AmountPicker,
+  ConfidenceMeter,
+  MacroLine,
+  NutrientTable,
+  SourceBadge,
+  useScaled,
+  VerifiedBadge,
+} from './food';
 import { api, errorMessage } from '../lib/api';
 import { useToast } from './toast';
 import { BarcodeView } from './BarcodeView';
@@ -17,6 +25,8 @@ export interface AddPayload {
   amount: number;
   unit: string;
   qty: number;
+  /** a találati lista „+” gombjáról (alapmennyiséggel, a lap megnyitása nélkül) */
+  quick?: boolean;
 }
 
 /** Élelmiszer részletei, mennyiségválasztóval. Az `onAdd` adja a fő műveletet (pl. naplóba). */
@@ -40,6 +50,7 @@ export function FoodSheet({
   const qc = useQueryClient();
   const toast = useToast();
   const isAdmin = useMe().data?.role === 'admin';
+  const location = useLocation();
   const [amount, setAmount] = useState('100');
   const [unit, setUnit] = useState('g');
   const [fav, setFav] = useState(false);
@@ -119,8 +130,9 @@ export function FoodSheet({
             <div className="min-w-0 flex-1 space-y-1.5">
               {food.brand && <p className="text-sm text-muted">{food.brand}</p>}
               <div className="flex flex-wrap items-center gap-2">
+                {food.verified && food.source !== 'recipe' && <VerifiedBadge />}
                 <SourceBadge source={food.source} confidence={food.confidence} />
-                <ConfidenceMeter value={food.confidence} />
+                {!food.verified && <ConfidenceMeter value={food.confidence} />}
               </div>
             </div>
             <button
@@ -144,6 +156,22 @@ export function FoodSheet({
               </Link>
             )}
           </div>
+
+          {needsVerification(food) && (
+            <Link
+              to={`/elelmiszer/ellenorzes/${food.id}?vissza=${encodeURIComponent(location.pathname + location.search)}`}
+              className="flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40"
+            >
+              <ShieldCheck className="h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
+              <span className="flex-1">
+                <span className="block font-medium">Nem ellenőrzött tápérték</span>
+                <span className="block text-muted">
+                  Ellenőrizd a címke alapján, és mentsd a saját adatbázisba.
+                </span>
+              </span>
+              <span className="font-medium text-brand-700 dark:text-brand-300">Ellenőrzés</span>
+            </Link>
+          )}
 
           {food.barcode && <BarcodeView code={food.barcode} />}
 

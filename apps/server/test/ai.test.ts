@@ -167,7 +167,6 @@ describe('AI végpontok', () => {
     expect(j.analysis.items[1].confidence).toBeLessThanOrEqual(0.4);
     expect(j.analysis.warnings.join(' ')).toMatch(/Hasábburgonya/);
     expect(j.totals.kcal).toBe(1330);
-    expect(j.imageId).toBeNull(); // alapértelmezés: nem tároljuk
 
     const req = cap[0]!;
     expect(req.url).toBe('https://api.groq.com/openai/v1/chat/completions');
@@ -228,6 +227,13 @@ describe('AI végpontok', () => {
     const r = await c.send('POST', '/api/ai/text', { text: 'egy körte' });
     expect(r.statusCode).toBe(429);
     expect(r.json().message).toMatch(/napi AI-limit/);
+
+    // 0 = korlátlan
+    await c.send('PUT', '/api/admin/ai', { aiDailyLimit: 0 });
+    expect((await c.send('POST', '/api/ai/text', { text: 'egy körte' })).statusCode).toBe(200);
+    expect((await c.send('POST', '/api/ai/text', { text: 'egy szilva' })).statusCode).toBe(200);
+    expect((await c.get('/api/ai/status')).json()).toMatchObject({ limit: 0, usedToday: 3 });
+    await c.send('PUT', '/api/admin/ai', { aiDailyLimit: 1 });
 
     const k = await c.send('PUT', '/api/account/ai-key', { key: 'gsk_sajat_kulcs_abcdefghijklmnop' });
     expect(k.statusCode, k.body).toBe(200);

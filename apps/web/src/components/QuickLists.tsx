@@ -11,10 +11,13 @@ type Tab = 'top' | 'recent' | 'fav';
 /** Üres keresőmezőnél: AI-rögzítés, top / legutóbbi / kedvenc ételek, és új étel felvétele az adatbázisba. */
 export function QuickLists({
   open,
+  onQuickAdd,
   onAi,
   addToDb = false,
 }: {
   open: (f: QuickItem['food'], last?: QuickItem['last']) => void;
+  /** „+”: azonnali hozzáadás a legutóbbi (vagy alap) mennyiséggel */
+  onQuickAdd?: (f: QuickItem['food'], last?: QuickItem['last']) => void;
   onAi?: () => void;
   addToDb?: boolean;
 }) {
@@ -76,7 +79,12 @@ export function QuickLists({
         )}
         <ul className="divide-y divide-line">
           {list.data?.map((it) => (
-            <FoodRow key={it.food.id} f={it.food} onClick={() => open(it.food, it.last)} />
+            <FoodRow
+              key={it.food.id}
+              f={it.food}
+              onClick={() => open(it.food, it.last)}
+              onQuickAdd={onQuickAdd && (() => onQuickAdd(it.food, it.last))}
+            />
           ))}
         </ul>
       </Card>

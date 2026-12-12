@@ -1,6 +1,7 @@
 {
   "code": "5998817311110",
-  "status": 1,
+  "status": "success",
+  "result": { "id": "product_found" },
   "product": {
     "code": "5998817311110",
     "product_name": "Trappista sajt",

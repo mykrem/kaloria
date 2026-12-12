@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '../lib/cn';
-import { Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 'lucide-react';
-import { SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
+import { BadgeCheck, Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 'lucide-react';
+import { needsVerification, SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, STICKY_TOP } from '../components/ui';
-import { FoodRow } from '../components/FoodRow';
+import { defaultPortion, FoodRow } from '../components/FoodRow';
+import { VerifyPrompt } from '../components/VerifyPrompt';
 import { QuickLists } from '../components/QuickLists';
 import { FoodSheet, type AddPayload } from '../components/FoodSheet';
 import { BarcodeScanner } from '../components/BarcodeScanner';
@@ -23,7 +24,8 @@ function useDebounced<T>(v: T, ms = 300) {
 
 /**
  * Keresés: azonnali helyi találatok, majd a külső források (OFF, USDA) eredményei.
- * Az `onAdd` (pl. naplóba vétel) a 4. mérföldkőben kerül bekötésre.
+ * Az `onAdd` a fő művelet (naplóba / receptbe); a sorok „+” gombja az alapmennyiséggel azonnal hozzáad.
+ * A külső, még nem ellenőrzött tételnél előbb az ellenőrzést kínáljuk fel.
  */
 export function SearchPage({
   onAdd,
@@ -39,10 +41,12 @@ export function SearchPage({
   /** üres keresőmezőnél (pl. legutóbbiak, kedvencek) */
   emptyContent?: (
     open: (f: FoodDto, last?: { amount: number; unit: string } | null) => void,
+    quick?: (f: FoodDto, last?: { amount: number; unit: string } | null) => void,
   ) => React.ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const [q, setQ] = useState(params.get('q') ?? '');
   const dq = useDebounced(q.trim(), 350);
@@ -60,29 +64,48 @@ export function SearchPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dq]);
 
-  // „Csak magyar”: a választás megmarad (localStorage)
-  const [huOnly, setHuOnly] = useState(() => localStorage.getItem('kaloria.huOnly') === '1');
-  const toggleHu = () =>
-    setHuOnly((v) => {
-      localStorage.setItem('kaloria.huOnly', v ? '0' : '1');
+  // „Ellenőrzött tápértékek”: csak a felhasználói tételek; a választás megmarad (localStorage)
+  const [verifiedOnly, setVerifiedOnly] = useState(
+    () => localStorage.getItem('kaloria.verifiedOnly') === '1',
+  );
+  const toggleVerified = () =>
+    setVerifiedOnly((v) => {
+      localStorage.setItem('kaloria.verifiedOnly', v ? '0' : '1');
       return !v;
     });
-  const huParam = huOnly ? '&hu=1' : '';
+  const vParam = verifiedOnly ? '&verified=1' : '';
 
   const local = useQuery({
-    queryKey: ['search', dq, 'local', huOnly],
+    queryKey: ['search', dq, 'local', verifiedOnly],
     queryFn: ({ signal }) =>
-      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}&external=0${huParam}`, { signal }),
+      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}&external=0${vParam}`, { signal }),
     enabled: dq.length > 0,
     placeholderData: (prev) => prev,
   });
   const full = useQuery({
-    queryKey: ['search', dq, 'full', huOnly],
+    queryKey: ['search', dq, 'full', verifiedOnly],
     queryFn: ({ signal }) =>
-      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}${huParam}`, { signal }),
-    enabled: dq.length >= 3,
+      api<SearchResult>(`/foods/search?q=${encodeURIComponent(dq)}${vParam}`, { signal }),
+    enabled: dq.length >= 3 && !verifiedOnly,
     staleTime: 5 * 60_000,
   });
+
+  // külső tétel: előbb ellenőrzés; `quick` = a „+” gombról jött (ellenőrzés nélkül azonnal hozzáad)
+  const [verify, setVerify] = useState<{ food: FoodDto; quick: boolean } | null>(null);
+  const open = (f: FoodDto, last?: { amount: number; unit: string } | null) => {
+    if (needsVerification(f)) return setVerify({ food: f, quick: false });
+    setInitial(last ?? null);
+    setSelected(f);
+  };
+  const quickAdd = onAdd
+    ? (f: FoodDto, last?: { amount: number; unit: string } | null, skipVerify = false) => {
+        if (!skipVerify && needsVerification(f)) return setVerify({ food: f, quick: true });
+        const p = last ?? defaultPortion(f);
+        onAdd({ food: f, amount: p.amount, unit: p.unit, qty: 0, quick: true }).catch((e: unknown) =>
+          toast(errorMessage(e), 'error'),
+        );
+      }
+    : undefined;
 
   const result = full.data ?? local.data;
   const externalErrors = full.data?.sources.filter((s) => s.error) ?? [];
@@ -104,7 +127,7 @@ export function SearchPage({
     setNotFoundCode(null);
     try {
       const r = await api<{ food: FoodDto | null; message?: string }>(`/foods/barcode/${code}`);
-      if (r.food) setSelected(r.food);
+      if (r.food) open(r.food);
       else {
         setNotFoundCode(code);
         if (r.message) toast(r.message, 'info');
@@ -150,24 +173,22 @@ export function SearchPage({
           <button
             type="button"
             role="switch"
-            aria-checked={huOnly}
-            data-testid="hu-filter"
-            onClick={toggleHu}
+            aria-checked={verifiedOnly}
+            data-testid="verified-filter"
+            onClick={toggleVerified}
             className={cn(
               'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors',
-              huOnly
+              verifiedOnly
                 ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-400 dark:bg-brand-400 dark:text-brand-950'
                 : 'border-line bg-card text-muted',
             )}
           >
-            <span aria-hidden className="flex h-3 w-4 flex-col overflow-hidden rounded-[2px]">
-              <span className="flex-1 bg-[#ce2939]" />
-              <span className="flex-1 bg-white" />
-              <span className="flex-1 bg-[#477050]" />
-            </span>
-            Csak magyar
+            <BadgeCheck className="h-4 w-4" aria-hidden />
+            Ellenőrzött tápértékek
           </button>
-          {huOnly && <span className="text-xs text-muted">Hazai termékek és saját ételek</span>}
+          {verifiedOnly && (
+            <span className="text-xs text-muted">Csak a felhasználók által felvitt ételek</span>
+          )}
         </div>
       </div>
 
@@ -197,19 +218,9 @@ export function SearchPage({
       {!dq &&
         !notFoundCode &&
         (emptyContent ? (
-          emptyContent((f, last) => {
-            setInitial(last ?? null);
-            setSelected(f);
-          })
+          emptyContent(open, quickAdd)
         ) : (
-          <QuickLists
-            open={(f, last) => {
-              setInitial(last ?? null);
-              setSelected(f);
-            }}
-            onAi={() => nav('/rogzites')}
-            addToDb
-          />
+          <QuickLists open={open} onQuickAdd={quickAdd} onAi={() => nav('/rogzites')} addToDb />
         ))}
 
       {dq && local.isLoading && (
@@ -231,10 +242,8 @@ export function SearchPage({
                   <FoodRow
                     key={f.id}
                     f={f}
-                    onClick={() => {
-                      setInitial(null);
-                      setSelected(f);
-                    }}
+                    onClick={() => open(f)}
+                    onQuickAdd={quickAdd && (() => quickAdd(f))}
                   />
                 ))}
               </ul>
@@ -273,6 +282,26 @@ export function SearchPage({
           </div>
         </>
       )}
+
+      <VerifyPrompt
+        food={verify?.food ?? null}
+        skipLabel={verify?.quick ? 'Hozzáadás ellenőrzés nélkül' : 'Megnyitás ellenőrzés nélkül'}
+        onClose={() => setVerify(null)}
+        onVerify={(f) => {
+          setVerify(null);
+          const back = `${location.pathname}${location.search}`;
+          nav(`/elelmiszer/ellenorzes/${f.id}?vissza=${encodeURIComponent(back)}`);
+        }}
+        onSkip={(f) => {
+          const quick = verify?.quick;
+          setVerify(null);
+          if (quick && quickAdd) quickAdd(f, null, true);
+          else {
+            setInitial(null);
+            setSelected(f);
+          }
+        }}
+      />
 
       {scan && <BarcodeScanner onDetected={onBarcode} onClose={() => setScan(false)} />}
 

@@ -117,4 +117,50 @@ describe('admin: ételek szerkesztése és összevonása', () => {
       (await bela.send('POST', '/api/admin/foods/merge', { targetId: t.id, sourceIds: [t.id] })).statusCode,
     ).toBe(403);
   });
+
+  it('tömeges export → import (módosítás + új), módosítás és törlés; receptben használt kimarad', async () => {
+    const a = (await bela.send('POST', '/api/foods', food('Alma'))).json().food;
+    const b = (await bela.send('POST', '/api/foods', food('Banán'))).json().food;
+    const ex = (await admin.send('POST', '/api/admin/foods/export', { scope: 'verified' })).json();
+    expect(ex.format).toBe('kaloria-foods');
+    expect(ex.items.map((i: { name: string }) => i.name)).toEqual(['Alma', 'Banán']);
+    expect(ex.items[0].units).toEqual([{ unit: 'db', label: null, grams: 50 }]);
+
+    const items = [
+      { ...ex.items[0], kcal: 52 },
+      { name: 'Körte', kcal: 57, protein: 0.4, carbs: 15, fat: 0.1, source: 'off' },
+      { name: '', kcal: -1 },
+    ];
+    const imp = (
+      await admin.send('POST', '/api/admin/foods/import', { format: 'kaloria-foods', items })
+    ).json();
+    expect(imp).toMatchObject({ created: 1, updated: 1, failedCount: 1 });
+    expect(imp.failed[0].index).toBe(2);
+    const alma = (await admin.get(`/api/foods/${a.id}`)).json().food;
+    expect(alma).toMatchObject({ kcal: 52, verified: true, mine: false });
+    const list = (await admin.get('/api/admin/foods?scope=external')).json();
+    expect(list.items.map((i: { name: string }) => i.name)).toEqual(['Körte']);
+    const korte = list.items[0];
+    expect(korte).toMatchObject({ source: 'off', verified: false, owner: 'anna' });
+
+    // tömeges módosítás: ellenőrzöttnek jelölés
+    expect(
+      (
+        await admin.send('POST', '/api/admin/foods/update', { ids: [korte.id], set: { verified: true } })
+      ).json(),
+    ).toEqual({ updated: 1 });
+    expect((await admin.get('/api/admin/foods?scope=external')).json().total).toBe(0);
+
+    // a receptben használt tétel nem törlődik
+    const r = await bela.send('POST', '/api/recipes', {
+      name: 'Gyümölcssaláta',
+      servings: 2,
+      items: [{ foodId: b.id, amount: 100, unit: 'g' }],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const del = (await admin.send('POST', '/api/admin/foods/delete', { ids: [a.id, b.id, korte.id] })).json();
+    expect(del.deleted).toBe(2);
+    expect(del.skipped.map((x: { name: string }) => x.name)).toEqual(['Banán']);
+    expect((await bela.send('POST', '/api/admin/foods/delete', { ids: [b.id] })).statusCode).toBe(403);
+  });
 });

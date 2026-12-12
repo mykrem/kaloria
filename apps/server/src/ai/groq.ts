@@ -225,7 +225,8 @@ export class Groq {
       );
     if (c.userId && !key.ownKey && !c.skipLimit) {
       const limit = await this.limitFor(c.userId);
-      if ((await this.usedToday(c.userId)) >= limit)
+      // 0 = korlátlan
+      if (limit > 0 && (await this.usedToday(c.userId)) >= limit)
         throw new AiError(
           429,
           'ai_limit',

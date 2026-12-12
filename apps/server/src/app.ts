@@ -52,7 +52,6 @@ export interface Overrides {
   usda?: Usda;
   fetch?: typeof fetch;
   /** az OFF-import oldalai közötti szünet (tesztben 0) */
-  offImportDelayMs?: number;
 }
 
 export interface BuildOptions {

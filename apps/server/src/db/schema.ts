@@ -49,7 +49,6 @@ export const users = pgTable(
     aiKeyEnc: text('xai_key_enc'),
     /** napi AI-hívás limit (null = globális alapérték) */
     aiDailyLimit: integer('ai_daily_limit'),
-    storeImages: boolean('store_images').notNull().default(false),
     disabled: boolean('disabled').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -178,9 +177,8 @@ export const foods = pgTable(
     allergens: text('allergens'),
     externalId: text('external_id'),
     lang: text('lang'),
-    /** magyar termék/étel: a felhasználók saját tételei mindig, az OFF-termékek ha Magyarországon kaphatók
-     *  (countries_tags, magyar név, 599-es vonalkód), az USDA-tételek soha */
-    hu: boolean('hu').notNull().default(true),
+    /** ellenőrzött tápérték: felhasználó vitte fel / ellenőrizte (a külső tételek ellenőrzés után másolatként) */
+    verified: boolean('verified').notNull().default(false),
     /** közösségi: a szerver többi felhasználója is látja */
     shared: boolean('shared').notNull().default(true),
     imageUrl: text('image_url'),
@@ -192,7 +190,7 @@ export const foods = pgTable(
     index('foods_barcode_idx').on(t.barcode),
     index('foods_name_idx').on(t.nameNorm),
     index('foods_owner_idx').on(t.ownerId),
-    index('foods_hu_idx').on(t.hu),
+    index('foods_verified_idx').on(t.verified),
     uniqueIndex('foods_ext_uq').on(t.source, t.externalId),
   ],
 );

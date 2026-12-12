@@ -8,6 +8,20 @@
       "when": 1797029594263,
       "tag": "0000_init_postgres",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797071341605,
+      "tag": "0001_drop_hu_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797071342961,
+      "tag": "0002_verified_foods",
+      "breakpoints": true
     }
   ]
 }

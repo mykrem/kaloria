@@ -156,6 +156,7 @@ export function AdminAiSection() {
             label="Napi limit / fő"
             inputMode="numeric"
             suffix="hívás"
+            hint="0 = korlátlan (a felhasználók nem látnak számlálót)"
             value={form.limit}
             onChange={(e) => setForm({ ...form, limit: e.target.value })}
           />

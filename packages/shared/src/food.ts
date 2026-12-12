@@ -32,6 +32,8 @@ export interface FoodDto extends Nutrients {
   mine: boolean;
   /** a közös adatbázisban (mindenki látja) */
   shared: boolean;
+  /** ellenőrzött tápérték (felhasználó vitte fel vagy ellenőrizte) */
+  verified: boolean;
   favorite?: boolean;
 }
 
@@ -61,6 +63,8 @@ export const FoodInputSchema = NutrientsSchema.extend({
   allergens: z.string().trim().max(500).nullish(),
   shared: z.boolean().default(true),
   source: z.enum(['own', 'label', 'ai']).default('own'),
+  /** alapból: minden, ami nem AI-becslés */
+  verified: z.boolean().optional(),
   confidence: z.number().min(0).max(1).optional(),
   units: z
     .array(
@@ -74,6 +78,31 @@ export const FoodInputSchema = NutrientsSchema.extend({
     .default([]),
 });
 export type FoodInput = z.infer<typeof FoodInputSchema>;
+
+/** Admin: élelmiszer-adatbázis tömeges exportja/importja (JSON). */
+export const FOODS_EXPORT_FORMAT = 'kaloria-foods';
+export const FoodImportItemSchema = FoodInputSchema.extend({
+  /** meglévő azonosító → módosítás; nélküle (vagy ismeretlennél) új tétel */
+  id: z.string().uuid().optional(),
+  source: z.enum(['own', 'label', 'off', 'usda', 'ai']).default('own'),
+  verified: z.boolean().optional(),
+  // a részletes tápértékek hiányozhatnak a fájlból
+  sugar: NutrientsSchema.shape.sugar.default(null),
+  satFat: NutrientsSchema.shape.satFat.default(null),
+  fiber: NutrientsSchema.shape.fiber.default(null),
+  salt: NutrientsSchema.shape.salt.default(null),
+});
+export type FoodImportItem = z.infer<typeof FoodImportItemSchema>;
+export interface FoodsExport {
+  format: typeof FOODS_EXPORT_FORMAT;
+  version: 1;
+  exportedAt: string;
+  items: (FoodImportItem & { id: string })[];
+}
+
+/** külső forrásból jött, még nem ellenőrzött tétel → ellenőrzésre kínáljuk */
+export const needsVerification = (f: Pick<FoodDto, 'source' | 'verified'>) =>
+  !f.verified && (f.source === 'off' || f.source === 'usda');
 
 export interface SearchResult {
   items: FoodDto[];

@@ -2,12 +2,13 @@
  * Általános adatmásolás táblánként: mentés (JSON), visszaállítás és a régi SQLite-adatbázis átvétele.
  * A táblák sorrendjét az idegen kulcsokból számoljuk, az értékeket az oszlopok típusa szerint alakítjuk.
  */
-import { getTableColumns, is, sql } from 'drizzle-orm';
+import { and, getTableColumns, inArray, is, isNotNull, sql } from 'drizzle-orm';
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
 import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator';
 import type { Db } from './index.js';
 import { migrationsFolder } from './index.js';
 import * as schema from './schema.js';
+import { foods } from './schema.js';
 
 export const BACKUP_FORMAT = 'kaloria-backup';
 export const BACKUP_VERSION = 2;
@@ -96,6 +97,13 @@ export async function importAll(db: Db, data: Record<string, Record<string, unkn
       }
       rows += list.length;
     }
+    // 2.1 előtti mentés (nincs ellenőrzött jelző): a saját tételek és receptek ellenőrzöttek
+    const f = data[tableName(foods)]?.[0];
+    if (f && !('verified' in f))
+      await tx
+        .update(foods)
+        .set({ verified: true })
+        .where(and(isNotNull(foods.ownerId), inArray(foods.source, ['own', 'label', 'recipe'])));
   });
   return rows;
 }

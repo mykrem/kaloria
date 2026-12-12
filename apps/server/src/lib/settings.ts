@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { appSettings } from '../db/schema.js';
 import type { RegistrationMode } from '@kaloria/shared';
-import type { OffImportState } from '../foods/off-import.js';
 
 /** Az admin által állítható, adatbázisban tárolt beállítások és alapértékeik. */
 export interface Settings {
@@ -22,7 +21,6 @@ export interface Settings {
   /** a felhasználók megadhatnak-e saját Groq-kulcsot */
   allowUserKeys: boolean;
   /** az utolsó Open Food Facts magyar termékimport eredménye */
-  offImportLast: OffImportState | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -37,7 +35,6 @@ export const DEFAULT_SETTINGS: Settings = {
   aiPriceVisionInput: 0.8,
   aiPriceVisionOutput: 4,
   allowUserKeys: true,
-  offImportLast: null,
 };
 
 export class SettingsStore {
