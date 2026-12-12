@@ -9,6 +9,7 @@ import { Alert, Button, Card, EmptyState, Field, PageHeader, Sheet, Skeleton } f
 import { MacroLine } from '../components/food';
 import { useToast } from '../components/toast';
 import { SearchPage } from './Search';
+import { useConfirm } from '../components/confirm';
 
 interface RecipeListItem {
   id: string;
@@ -51,6 +52,7 @@ export function RecipesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
+        back="/profil"
         title="Receptek"
         subtitle="Összetevőkből számolt tápérték, adagonként naplózható"
         action={
@@ -99,6 +101,7 @@ export function RecipeEditPage() {
   const { id } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const toast = useToast();
   const existing = useQuery({
     queryKey: ['recipe', id],
@@ -181,7 +184,7 @@ export function RecipeEditPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={id ? 'Recept szerkesztése' : 'Új recept'} />
+      <PageHeader title={id ? 'Recept szerkesztése' : 'Új recept'} back="/receptek" />
       {error && <Alert tone="error">{error}</Alert>}
       <Card className="space-y-3">
         <Field label="Név" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required />
@@ -282,8 +285,16 @@ export function RecipeEditPage() {
             aria-label="Recept törlése"
             icon={<Trash2 className="h-4 w-4 text-red-600" />}
             loading={del.isPending}
-            onClick={() => {
-              if (confirm('Biztosan törlöd a receptet? A naplóbejegyzések megmaradnak.')) del.mutate();
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'Recept törlése',
+                  message: 'Biztosan törlöd a receptet? A naplóbejegyzések megmaradnak.',
+                  confirmLabel: 'Törlés',
+                  danger: true,
+                })
+              )
+                del.mutate();
             }}
           />
         )}
@@ -301,6 +312,7 @@ export function RecipeEditPage() {
       <Sheet open={picking} onClose={() => setPicking(false)} title="Összetevő">
         {picking && (
           <SearchPage
+            requireVerified
             title="Összetevő keresése"
             subtitle="Válaszd ki és add meg a mennyiséget"
             onAdd={async ({ food, amount, unit }) => {

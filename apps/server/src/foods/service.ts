@@ -5,6 +5,7 @@ import { favorites, foods, foodUnits, logEntries, recipeItems } from '../db/sche
 import type { OpenFoodFacts } from './off.js';
 import type { Usda } from './usda.js';
 import type { ExternalFood } from './types.js';
+import { LruCache } from '../lib/http.js';
 
 type FoodRow = typeof foods.$inferSelect;
 
@@ -38,8 +39,61 @@ export interface FoodServiceDeps {
   log?: { warn: (o: object, msg: string) => void };
 }
 
+/** Külső (OFF/USDA) találat azonosítója – ezek nem kerülnek az adatbázisba, csak memóriában élnek. */
+export const EXT_PREFIX = 'ext-';
+export const isExternalId = (id: string) => id.startsWith(EXT_PREFIX);
+export const ExternalIdRe = /^ext-(off|usda)-[A-Za-z0-9._-]{1,40}$/;
+const extId = (f: ExternalFood) => `${EXT_PREFIX}${f.source}-${f.externalId.replace(/[^A-Za-z0-9._-]/g, '')}`;
+
 export class FoodService {
+  /** a keresés/vonalkód külső találatai: ellenőrzés vagy naplózás előtt innen töltjük vissza */
+  private ext = new LruCache<ExternalFood>(3000, 24 * 3600_000);
+
   constructor(private d: FoodServiceDeps) {}
+
+  /** Külső találat FoodDto-ként (nem mentjük; ellenőrzés után kerül be saját tételként). */
+  externalDto(f: ExternalFood): FoodDto {
+    const id = extId(f);
+    this.ext.set(id, f);
+    return {
+      id,
+      name: f.name,
+      brand: f.brand,
+      barcode: f.barcode,
+      source: f.source,
+      confidence: f.confidence,
+      basis: f.basis,
+      kcal: f.kcal,
+      protein: f.protein,
+      carbs: f.carbs,
+      sugar: f.sugar,
+      fat: f.fat,
+      satFat: f.satFat,
+      fiber: f.fiber,
+      salt: f.salt,
+      servingSize: f.servingSize,
+      servingLabel: f.servingLabel,
+      density: null,
+      ingredients: f.ingredients,
+      allergens: f.allergens,
+      imageUrl: f.imageUrl,
+      units: [],
+      mine: false,
+      shared: true,
+      verified: false,
+      favorite: false,
+    };
+  }
+
+  /** Külső találat visszatöltése azonosító alapján (gyorsítótár, OFF-nál szükség esetén újralekérés). */
+  async getExternal(id: string): Promise<FoodDto | null> {
+    const hit = this.ext.get(id);
+    if (hit) return this.externalDto(hit);
+    const m = /^ext-off-(\d{8,14})$/.exec(id);
+    if (!m) return null;
+    const f = await this.d.off.byBarcode(m[1]!).catch(() => null);
+    return f ? this.externalDto(f) : null;
+  }
 
   setTranslator(fn: FoodServiceDeps['translate']) {
     this.d.translate = fn;
@@ -109,6 +163,20 @@ export class FoodService {
 
   /** Helyi keresés: saját és közösségi tételek + gyorsítótárazott külső találatok. */
   async searchLocal(q: string, userId: string, limit = 30, verifiedOnly = false): Promise<FoodRow[]> {
+    // vonalkód beírva / beolvasva a keresőmezőbe
+    if (/^\d{8,14}$/.test(q.trim()))
+      return await this.d.db
+        .select()
+        .from(foods)
+        .where(
+          and(
+            this.visible(userId),
+            eq(foods.barcode, q.trim()),
+            verifiedOnly ? eq(foods.verified, true) : undefined,
+          ),
+        )
+        .orderBy(desc(foods.verified), desc(foods.updatedAt))
+        .limit(limit);
     const norm = normalizeName(q);
     if (!norm) return [];
     // a nameNorm a nevet és a márkát is tartalmazza; % és _ nem lehet a mintában
@@ -136,51 +204,10 @@ export class FoodService {
       .limit(limit);
   }
 
-  /** Külső találat mentése/frissítése a helyi gyorsítótárba. */
-  async upsertExternal(f: ExternalFood): Promise<FoodRow> {
-    const values = {
-      ownerId: null,
-      name: f.name,
-      nameNorm: normalizeName(`${f.name} ${f.brand ?? ''}`),
-      brand: f.brand,
-      barcode: f.barcode,
-      source: f.source,
-      confidence: f.confidence,
-      basis: f.basis,
-      kcal: f.kcal,
-      protein: f.protein,
-      carbs: f.carbs,
-      sugar: f.sugar,
-      fat: f.fat,
-      satFat: f.satFat,
-      fiber: f.fiber,
-      salt: f.salt,
-      servingSize: f.servingSize,
-      servingLabel: f.servingLabel,
-      ingredients: f.ingredients,
-      allergens: f.allergens,
-      imageUrl: f.imageUrl,
-      externalId: f.externalId,
-      lang: f.lang,
-      shared: true,
-      fetchedAt: new Date(),
-    };
-    const { ownerId: _o, ...update } = values;
-    return (
-      await this.d.db
-        .insert(foods)
-        .values(values)
-        .onConflictDoUpdate({
-          target: [foods.source, foods.externalId],
-          set: { ...update, updatedAt: new Date() },
-        })
-        .returning()
-    )[0]!;
-  }
-
   /**
-   * Rétegzett keresés: 1. saját/közösségi, 2. Open Food Facts, 3. USDA (angol fordítással).
-   * A külső források hibája nem akasztja meg a keresést – a választ forrásonkénti állapottal adjuk.
+   * Rétegzett keresés: 1. helyi (felhasználói, ellenőrzött és AI-tételek), 2. Open Food Facts, 3. USDA
+   * (angol fordítással). A külső találatok NEM kerülnek az adatbázisba; ami helyben már megvan (azonos
+   * vonalkód vagy név), az kimarad. A külső források hibája nem akasztja meg a keresést.
    */
   async search(
     q: string,
@@ -190,80 +217,45 @@ export class FoodService {
     const sources: SearchResult['sources'] = [];
     const verifiedOnly = Boolean(opts.verified);
     const local = await this.searchLocal(q, userId, 30, verifiedOnly);
-    const seen = new Set(local.map((r) => r.id));
-    const rows = [...local];
+    const items = await this.toDto(local, userId);
     sources.push({ source: 'own', count: local.length });
+    const codes = new Set(local.map((r) => r.barcode).filter(Boolean));
+    const names = new Set(local.map((r) => normalizeName(r.name)));
+    const add = (list: ExternalFood[], source: 'off' | 'usda') => {
+      let added = 0;
+      for (const f of list) {
+        if ((f.barcode && codes.has(f.barcode)) || names.has(normalizeName(f.name))) continue;
+        if (f.barcode) codes.add(f.barcode);
+        names.add(normalizeName(f.name));
+        items.push(this.externalDto(f));
+        added++;
+      }
+      sources.push({ source, count: added });
+    };
 
     // „Ellenőrzött tápértékek”: csak a felhasználói tételek, külső forrás nélkül
     const wantExternal = !verifiedOnly && opts.external !== false && normalizeName(q).length >= 3;
-    if (wantExternal && local.filter((r) => r.source !== 'usda').length < 8) {
+    if (wantExternal && local.length < 8) {
       try {
-        const offItems = await this.d.off.search(q, 20);
-        let added = 0;
-        for (const f of offItems) {
-          const row = await this.upsertExternal(f);
-          if (!seen.has(row.id)) {
-            seen.add(row.id);
-            rows.push(row);
-            added++;
-          }
-        }
-        sources.push({ source: 'off', count: added });
+        add(await this.d.off.search(q, 20), 'off');
       } catch (e) {
         this.d.log?.warn({ err: e }, 'OFF keresés sikertelen');
         sources.push({ source: 'off', count: 0, error: (e as Error).message });
       }
     }
-
-    if (wantExternal && this.d.usda.configured && rows.length < 10) {
+    if (wantExternal && this.d.usda.configured && items.length < 10) {
       try {
         const en = isLikelyEnglish(q) ? q : ((await this.d.translate?.(q)) ?? null);
-        if (en) {
-          const usdaItems = await this.d.usda.search(en);
-          let added = 0;
-          for (const f of usdaItems) {
-            const row = await this.upsertExternal(f);
-            if (!seen.has(row.id)) {
-              seen.add(row.id);
-              rows.push(row);
-              added++;
-            }
-          }
-          sources.push({ source: 'usda', count: added });
-        }
+        if (en) add(await this.d.usda.search(en), 'usda');
       } catch (e) {
         this.d.log?.warn({ err: e }, 'USDA keresés sikertelen');
         sources.push({ source: 'usda', count: 0, error: (e as Error).message });
       }
     }
-    return {
-      items: await this.toDto((await this.hideVerifiedCopies(rows, userId)).slice(0, 50), userId),
-      sources,
-    };
+    return { items: items.slice(0, 50), sources };
   }
 
-  /** A külső tétel kimarad, ha már van ellenőrzött párja (azonos vonalkód vagy név). */
-  private async hideVerifiedCopies(rows: FoodRow[], userId: string): Promise<FoodRow[]> {
-    const ext = rows.filter((r) => !r.verified && (r.source === 'off' || r.source === 'usda'));
-    if (ext.length === 0) return rows;
-    const codes = ext.map((r) => r.barcode).filter((c): c is string => Boolean(c));
-    const names = ext.map((r) => r.nameNorm);
-    const twins = await this.d.db
-      .select({ barcode: foods.barcode, nameNorm: foods.nameNorm })
-      .from(foods)
-      .where(
-        and(
-          eq(foods.verified, true),
-          this.visible(userId),
-          or(codes.length ? inArray(foods.barcode, codes) : undefined, inArray(foods.nameNorm, names)),
-        ),
-      );
-    const tc = new Set(twins.map((t) => t.barcode).filter(Boolean));
-    const tn = new Set(twins.map((t) => t.nameNorm));
-    return rows.filter((r) => !ext.includes(r) || !((r.barcode && tc.has(r.barcode)) || tn.has(r.nameNorm)));
-  }
-
-  /** Vonalkód: helyi (saját/címke előnyben) → Open Food Facts. */
+  /** Vonalkód: először a helyi adatbázis (ellenőrzött előnyben); csak ha ott nincs, az Open Food Facts. */
   async byBarcode(code: string, userId: string): Promise<{ food: FoodDto | null; error?: string }> {
     const local = (
       await this.d.db
@@ -274,25 +266,18 @@ export class FoodService {
           desc(foods.verified),
           desc(sql`${foods.ownerId} = ${userId}`),
           desc(sql`${foods.source} in ('label','own')`),
-          desc(foods.confidence),
+          desc(foods.updatedAt),
         )
         .limit(1)
     )[0];
-    const fresh =
-      local &&
-      (local.verified ||
-        local.source !== 'off' ||
-        Date.now() - (local.fetchedAt?.getTime() ?? 0) < 30 * 86400_000);
-    if (local && fresh) return { food: (await this.toDto([local], userId))[0]! };
+    if (local) return { food: (await this.toDto([local], userId))[0]! };
     try {
       const ext = await this.d.off.byBarcode(code);
-      if (ext) return { food: (await this.toDto([await this.upsertExternal(ext)], userId))[0]! };
+      return { food: ext ? this.externalDto(ext) : null };
     } catch (e) {
       this.d.log?.warn({ err: e }, 'OFF vonalkód-lekérés sikertelen');
-      if (local) return { food: (await this.toDto([local], userId))[0]! };
       return { food: null, error: (e as Error).message };
     }
-    return { food: local ? (await this.toDto([local], userId))[0]! : null };
   }
 
   async create(input: FoodInput, userId: string): Promise<FoodDto> {
@@ -322,7 +307,8 @@ export class FoodService {
             density: input.density ?? null,
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
-            shared: input.shared,
+            // minden tétel közös: a szerver minden felhasználója megtalálja
+            shared: true,
             // amit a felhasználó maga visz fel vagy ellenőriz, az ellenőrzött; az AI-becslés nem
             verified: input.verified ?? input.source !== 'ai',
           })
@@ -364,7 +350,7 @@ export class FoodService {
             density: input.density ?? null,
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
-            shared: input.shared,
+            shared: true,
             // szerkesztés = ellenőrzés (pl. admin egy külső tételt javít)
             verified: input.verified ?? input.source !== 'ai',
             updatedAt: new Date(),
@@ -430,6 +416,41 @@ export class FoodService {
         await tx.update(foods).set({ barcode, updatedAt: new Date() }).where(eq(foods.id, targetId));
       return { merged: ids.length, entries };
     });
+  }
+
+  /**
+   * Név szerinti pontos egyezés a helyi adatbázisban (ékezet- és kisbetű-független): az ellenőrzött tétel
+   * előnyben, aztán az AI-étel, aztán a többi. A szöveges rögzítés és az AI-generálás ezt nézi meg először.
+   */
+  async findByName(name: string, userId: string): Promise<FoodRow | null> {
+    const norm = normalizeName(name);
+    if (!norm) return null;
+    const cands = await this.searchLocal(name, userId, 30);
+    return (
+      cands
+        .filter((r) => normalizeName(r.name) === norm && r.source !== 'recipe')
+        .sort(
+          (a, b) =>
+            Number(b.verified) - Number(a.verified) ||
+            Number(b.source === 'ai') - Number(a.source === 'ai') ||
+            Number(b.ownerId === userId) - Number(a.ownerId === userId),
+        )[0] ?? null
+    );
+  }
+
+  /** AI által generált, közös (nem ellenőrzött) étel mentése, hogy legközelebb kereshető legyen. */
+  async createAi(
+    f: Omit<FoodInput, 'source' | 'shared' | 'verified' | 'units'> & {
+      units?: FoodInput['units'];
+      confidence: number;
+    },
+    userId: string,
+  ): Promise<FoodRow> {
+    const dto = await this.create(
+      { ...f, units: f.units ?? [], source: 'ai', shared: true, verified: false } as FoodInput,
+      userId,
+    );
+    return (await this.getRow(dto.id))!;
   }
 
   /** Admin-export: a tételek importálható formában (egyedi mértékegységekkel). */

@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   AI_IMAGE_MAX_BYTES,
   AI_TEXT_MAX,
+  GenericFoodSchema,
   LabelAnalysisSchema,
   MealAnalysisSchema,
   TranslationSchema,
@@ -14,7 +15,11 @@ import {
   sumNutrients,
   todayISO,
   weekStart,
+  scaleNutrients,
+  type AiItem,
   type AiStatus,
+  type TextAnalysis,
+  type TextItem,
   type LabelAnalysis,
   type MealAnalysis,
 } from '@kaloria/shared';
@@ -33,11 +38,22 @@ const SYSTEM_BASE =
 
 const MEAL_SYSTEM =
   SYSTEM_BASE +
-  ' Feladat: azonosítsd az ételeket, becsüld meg az adagot (grammban) és a TELJES adag tápértékét ' +
-  '(kcal, fehérje, szénhidrát, ebből cukor, zsír, ebből telített, rost, só – grammban). ' +
-  'Tételenként egy sor; az egység legyen g, ml, db, szelet, adag vagy hasonló, az amount ennek a mennyisége. ' +
-  'Vedd figyelembe a látható méretviszonyokat (tányér, evőeszköz), a rejtett zsiradékot (olaj, szósz). ' +
-  'Ha nem étel látható, isFood=false és üres items. A confidence 0–1 között.';
+  ' Feladat: a szöveges (gépelt vagy diktált) leírásból azonosítsd az ételeket, becsüld meg az adagot ' +
+  '(grammban) és a TELJES adag tápértékét (kcal, fehérje, szénhidrát, ebből cukor, zsír, ebből telített, ' +
+  'rost, só – grammban). Tételenként egy sor; az egység legyen g, ml, db, szelet, adag vagy hasonló, az ' +
+  'amount ennek a mennyisége. A name rövid, általános magyar ételnév legyen, egyes számban, nagy ' +
+  'kezdőbetűvel, mennyiség nélkül (pl. „Banán”, „Natúr csirkemell”, „Rántott csirkemell”, „Kakaós csiga”), ' +
+  'hogy az adatbázisban kereshető legyen. Vedd figyelembe a rejtett zsiradékot (olaj, szósz). ' +
+  'Ha nem ételről van szó, isFood=false és üres items. A confidence 0–1 között.';
+
+const GENERIC_SYSTEM =
+  SYSTEM_BASE +
+  ' Feladat: egy általános, vonalkód nélküli élelmiszer (pl. gyümölcs, zöldség, hús, alapétel) jellemző ' +
+  'tápértéke 100 g-ra (italnál 100 ml-re, basis=ml), átlagos, megbízható táblázati értékek alapján. ' +
+  'A name rövid, általános magyar név legyen, egyes számban, nagy kezdőbetűvel (pl. „Banán”, ' +
+  '„Natúr csirkemell”). Ha nyers és elkészített forma is szóba jön, a név alapján a valószínűbbet válaszd, ' +
+  'és ha fontos, tedd a névbe (pl. „Főtt rizs”). Ha darabos (pl. banán, tojás, alma), a pieceGrams egy ' +
+  'közepes darab tömege. servingSize/servingLabel: egy jellemző adag. Ha nem étel, isFood=false.';
 
 const LABEL_SYSTEM =
   SYSTEM_BASE +
@@ -118,23 +134,6 @@ export async function aiRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/ai/photo', { ...pre, bodyLimit: 12 * 1024 * 1024, config: aiLimit }, async (req) => {
-    const body = parse(ImageBody, req.body);
-    const img = cleanImage(body.image, AI_IMAGE_MAX_BYTES);
-    const r = await llm.call({
-      kind: 'photo',
-      userId: req.user!.id,
-      vision: true,
-      system: MEAL_SYSTEM,
-      text: `Elemezd az ételfotót.${body.note ? ` A felhasználó megjegyzése: """${body.note}"""` : ''}`,
-      imageDataUrl: toDataUrl(img),
-      schema: MealAnalysisSchema,
-      schemaName: 'meal_analysis',
-    });
-    const analysis = checkMeal(r.data);
-    return { analysis, totals: sumNutrients(analysis.items), model: r.model };
-  });
-
   app.post('/api/ai/label', { ...pre, bodyLimit: 12 * 1024 * 1024, config: aiLimit }, async (req) => {
     const body = parse(ImageBody, req.body);
     const img = cleanImage(body.image, AI_IMAGE_MAX_BYTES);
@@ -156,13 +155,105 @@ export async function aiRoutes(app: FastifyInstance) {
     const r = await llm.call({
       kind: 'text',
       userId: req.user!.id,
-      system: MEAL_SYSTEM + ' A bemenet szöveges leírás (gépelt vagy diktált), nem kép.',
+      system: MEAL_SYSTEM,
       text: `Mit evett a felhasználó? Leírás: """${text}"""`,
       schema: MealAnalysisSchema,
       schemaName: 'meal_analysis',
     });
-    const analysis = checkMeal(r.data);
-    return { analysis, totals: sumNutrients(analysis.items), model: r.model };
+    const checked = checkMeal(r.data);
+    // a tételeket a helyi adatbázisból számoljuk, ha megvannak; az újakat AI-ételként elmentjük
+    const items: TextItem[] = [];
+    for (const it of checked.items) items.push(await toTextItem(it, req.user!.id));
+    const analysis: TextAnalysis = { ...checked, items };
+    return { analysis, totals: sumNutrients(items), model: r.model };
+  });
+
+  const foodRef = (f: {
+    id: string;
+    name: string;
+    basis: 'g' | 'ml';
+    source: string;
+    verified: boolean;
+  }) => ({
+    id: f.id,
+    name: f.name,
+    basis: f.basis,
+    source: f.source,
+    verified: f.verified,
+  });
+
+  async function toTextItem(it: AiItem, userId: string): Promise<TextItem> {
+    const local = await app.foods.findByName(it.name, userId);
+    if (local) {
+      const grams = it.grams > 0 ? it.grams : (local.servingSize ?? 100);
+      return {
+        ...it,
+        name: local.name,
+        grams,
+        ...scaleNutrients(local, grams),
+        confidence: Math.max(it.confidence, local.confidence),
+        food: foodRef(local),
+        origin: 'local',
+      };
+    }
+    if (it.grams <= 0) return { ...it, food: null, origin: 'estimate' };
+    const per100 = scaleNutrients(it, (100 / it.grams) * 100);
+    const basis = /^(ml|cl|dl|l)$/i.test(it.unit) ? 'ml' : 'g';
+    const units =
+      basis === 'g' && !/^(g|gramm|dkg|kg)$/i.test(it.unit) && it.amount > 0
+        ? [{ unit: it.unit.slice(0, 20), label: null, grams: Math.round((it.grams / it.amount) * 10) / 10 }]
+        : [];
+    const row = await app.foods.createAi(
+      { name: it.name, basis, ...per100, confidence: it.confidence, units },
+      userId,
+    );
+    return { ...it, food: foodRef(row), origin: 'generated' };
+  }
+
+  /**
+   * Név alapú AI-étel (vonalkód nélküli, általános ételekhez). Ha a helyi adatbázisban már van ilyen nevű,
+   * azt adjuk vissza AI-hívás nélkül; az újat közös AI-ételként mentjük.
+   */
+  app.post('/api/foods/generate', { ...pre, config: aiLimit }, async (req) => {
+    const { name } = parse(z.object({ name: z.string().trim().min(2).max(80) }), req.body);
+    const uid = req.user!.id;
+    const existing = await app.foods.findByName(name, uid);
+    if (existing) return { food: (await app.foods.toDto([existing], uid))[0], existing: true };
+    const r = await llm.call({
+      kind: 'generate',
+      userId: uid,
+      system: GENERIC_SYSTEM,
+      text: `Élelmiszer neve: """${name}"""`,
+      schema: GenericFoodSchema,
+      schemaName: 'generic_food',
+      maxOutputTokens: 1200,
+      reasoning: 'low',
+    });
+    const g = r.data;
+    if (!g.isFood || !g.name.trim()) throw badRequest(`A(z) „${name}” nem ismerhető fel ételként.`);
+    const again = await app.foods.findByName(g.name, uid);
+    if (again) return { food: (await app.foods.toDto([again], uid))[0], existing: true };
+    const row = await app.foods.createAi(
+      {
+        name: g.name.trim(),
+        basis: g.basis,
+        kcal: g.kcal,
+        protein: g.protein,
+        carbs: g.carbs,
+        sugar: g.sugar,
+        fat: g.fat,
+        satFat: g.satFat,
+        fiber: g.fiber,
+        salt: g.salt,
+        servingSize: g.servingSize || null,
+        servingLabel: g.servingLabel || null,
+        confidence: Math.min(g.confidence, 0.75),
+        units: g.pieceGrams ? [{ unit: 'db', label: null, grams: g.pieceGrams }] : [],
+      },
+      uid,
+    );
+    req.log.info({ foodId: row.id }, 'AI-étel generálva');
+    return { food: (await app.foods.toDto([row], uid))[0], existing: false };
   });
 
   // ------------------------------------------------------------ heti összefoglaló

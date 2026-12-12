@@ -16,12 +16,13 @@ export async function adminFoodRoutes(app: FastifyInstance) {
 
   const Filter = z.object({
     q: z.string().trim().max(100).default(''),
-    scope: z.enum(['verified', 'external', 'all']).default('verified'),
+    scope: z.enum(['verified', 'ai', 'external', 'all']).default('verified'),
   });
   type Filter = z.infer<typeof Filter>;
   const whereOf = ({ q, scope }: Filter) => {
     const conds = [];
     if (scope === 'verified') conds.push(eq(foods.verified, true));
+    if (scope === 'ai') conds.push(eq(foods.source, 'ai'));
     if (scope === 'external') conds.push(eq(foods.verified, false));
     if (q) {
       const n = `%${normalizeName(q).replace(/[%_]/g, '')}%`;
@@ -98,9 +99,7 @@ export async function adminFoodRoutes(app: FastifyInstance) {
     const { ids, set } = parse(
       z.object({
         ids: Ids,
-        set: z
-          .object({ shared: z.boolean().optional(), verified: z.boolean().optional() })
-          .refine((v) => v.shared !== undefined || v.verified !== undefined, 'Nincs mit módosítani.'),
+        set: z.object({ verified: z.boolean() }),
       }),
       req.body,
     );

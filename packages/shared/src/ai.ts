@@ -3,7 +3,7 @@ import { z } from 'zod';
 const n = () => z.number().min(0).max(100_000);
 const nn = () => n().nullable();
 
-/** Egy felismert ételtétel (fotó / szöveg). A tápérték a TELJES tételre vonatkozik, nem 100 g-ra. */
+/** Egy felismert ételtétel (szöveges leírásból). A tápérték a TELJES tételre vonatkozik, nem 100 g-ra. */
 export const AiItemSchema = z.object({
   name: z.string().min(1).max(120),
   amount: z.number().positive().max(100_000),
@@ -29,6 +29,40 @@ export const MealAnalysisSchema = z.object({
   warnings: z.array(z.string().max(300)).max(10),
 });
 export type MealAnalysis = z.infer<typeof MealAnalysisSchema>;
+
+/**
+ * A szöveges elemzés egy tétele a válaszban: ha a helyi adatbázisban van ilyen étel, onnan számolunk
+ * (`origin: 'local'`); ha nincs, az AI-becslésből új AI-étel készül (`'generated'`), ami legközelebb kereshető.
+ */
+export interface TextItem extends AiItem {
+  food: { id: string; name: string; basis: 'g' | 'ml'; source: string; verified: boolean } | null;
+  origin: 'local' | 'generated' | 'estimate';
+}
+export interface TextAnalysis extends Omit<MealAnalysis, 'items'> {
+  items: TextItem[];
+}
+
+/** Név alapú AI-étel (vonalkód nélküli, általános étel – pl. banán, natúr csirkemell), 100 g / 100 ml-re. */
+export const GenericFoodSchema = z.object({
+  isFood: z.boolean(),
+  name: z.string().max(120),
+  basis: z.enum(['g', 'ml']),
+  kcal: n(),
+  protein: n(),
+  carbs: n(),
+  sugar: nn(),
+  fat: n(),
+  satFat: nn(),
+  fiber: nn(),
+  salt: nn(),
+  /** jellemző adag */
+  servingSize: z.number().min(0).max(10_000).nullable(),
+  servingLabel: z.string().max(60).nullable(),
+  /** 1 darab tömege, ha darabos (pl. banán, tojás) */
+  pieceGrams: z.number().min(0).max(5000).nullable(),
+  confidence: z.number().min(0).max(1),
+});
+export type GenericFood = z.infer<typeof GenericFoodSchema>;
 
 /** Tápérték-címke (100 g-ra / 100 ml-re vonatkozó értékek). */
 export const LabelAnalysisSchema = z.object({

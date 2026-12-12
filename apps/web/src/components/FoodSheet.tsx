@@ -135,17 +135,19 @@ export function FoodSheet({
                 {!food.verified && <ConfidenceMeter value={food.confidence} />}
               </div>
             </div>
-            <button
-              onClick={() => favMut.mutate(!fav)}
-              className={cn(
-                'rounded-full p-2.5 transition',
-                fav ? 'text-red-500' : 'text-muted hover:bg-black/5',
-              )}
-              aria-pressed={fav}
-              aria-label={fav ? 'Eltávolítás a kedvencek közül' : 'Kedvencekhez adás'}
-            >
-              <Heart className={cn('h-5 w-5', fav && 'fill-current')} />
-            </button>
+            {!food.id.startsWith('ext-') && (
+              <button
+                onClick={() => favMut.mutate(!fav)}
+                className={cn(
+                  'rounded-full p-2.5 transition',
+                  fav ? 'text-red-500' : 'text-muted hover:bg-black/5',
+                )}
+                aria-pressed={fav}
+                aria-label={fav ? 'Eltávolítás a kedvencek közül' : 'Kedvencekhez adás'}
+              >
+                <Heart className={cn('h-5 w-5', fav && 'fill-current')} />
+              </button>
+            )}
             {(food.mine || isAdmin) && (
               <Link
                 to={`/elelmiszer/${food.id}/szerkesztes`}

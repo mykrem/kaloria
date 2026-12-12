@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Combine, Download, Pencil, Search as SearchIcon, Trash2, Upload, X } from 'lucide-react';
-import { SOURCE_LABELS, todayISO, type FoodSource, type FoodsExport } from '@kaloria/shared';
+import {
+  BadgeCheck,
+  Combine,
+  Download,
+  Pencil,
+  Search as SearchIcon,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { SOURCE_LABELS, todayISO, type FoodDto, type FoodSource, type FoodsExport } from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { num } from '../../lib/format';
 import { cn } from '../../lib/cn';
@@ -37,10 +47,11 @@ interface ImportResult {
   failed: { index: number; name: string | null; error: string }[];
   failedCount: number;
 }
-type Scope = 'verified' | 'external' | 'all';
+type Scope = 'verified' | 'ai' | 'external' | 'all';
 const SCOPES: [Scope, string][] = [
   ['verified', 'Ellenőrzött'],
-  ['external', 'Külső'],
+  ['ai', 'AI ételek'],
+  ['external', 'Nem ellenőrzött'],
   ['all', 'Mind'],
 ];
 
@@ -78,6 +89,17 @@ export function AdminFoodsPage() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<AdminFood[] | null>(null);
+  const [genName, setGenName] = useState('');
+  const generate = useMutation({
+    mutationFn: (name: string) =>
+      api<{ food: FoodDto; existing: boolean }>('/foods/generate', { body: { name } }),
+    onSuccess: (r) => {
+      toast(r.existing ? `Már van ilyen: ${r.food.name}` : `AI-étel létrehozva: ${r.food.name}`, 'success');
+      setGenName('');
+      void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
   const [imported, setImported] = useState<ImportResult | null>(null);
 
   const list = useQuery({
@@ -222,6 +244,42 @@ export function AdminFoodsPage() {
         frissülnek, a többi új tételként kerül be.
       </p>
 
+      {scope === 'ai' && (
+        <Card className="space-y-3">
+          <div>
+            <p className="font-medium">AI-étel generálása név alapján</p>
+            <p className="text-sm text-muted">
+              Vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell). Ha már van ilyen nevű étel,
+              azt használja; az újat közös, nem ellenőrzött AI-ételként menti.
+            </p>
+          </div>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (genName.trim().length >= 2) generate.mutate(genName.trim());
+            }}
+          >
+            <input
+              value={genName}
+              onChange={(e) => setGenName(e.target.value)}
+              placeholder="Pl. Banán"
+              aria-label="Étel neve"
+              maxLength={80}
+              className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-[16px] focus:border-brand-500 focus:outline-none"
+            />
+            <Button
+              type="submit"
+              icon={<Sparkles className="h-4 w-4" />}
+              loading={generate.isPending}
+              disabled={genName.trim().length < 2}
+            >
+              Generálás
+            </Button>
+          </form>
+        </Card>
+      )}
+
       <Card className="space-y-3 p-0" data-testid="admin-foods">
         <div className="space-y-2 px-4 pt-4">
           <label className="relative block">
@@ -312,7 +370,6 @@ export function AdminFoodsPage() {
                   {f.barcode && <span className="font-mono">{f.barcode}</span>}
                   {f.owner && <span>@{f.owner}</span>}
                   <span>{f.uses} naplóban</span>
-                  {!f.shared && <span>privát</span>}
                 </p>
               </div>
               <Link

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Clock, DatabaseZap, Heart, PencilLine, ScanLine, Sparkles, TrendingUp } from 'lucide-react';
+import { Clock, DatabaseZap, Heart, Mic, Plus, Sparkles, TrendingUp } from 'lucide-react';
 import { useFavorites, useRecent, useTop, type QuickItem } from '../lib/diary';
 import { Card, Skeleton } from './ui';
 import { FoodRow } from './FoodRow';
@@ -35,12 +35,12 @@ export function QuickLists({
         >
           <Sparkles className="h-6 w-6 shrink-0" aria-hidden />
           <span className="flex-1">
-            <span className="block font-semibold">Fotó, címke vagy szöveg</span>
+            <span className="block font-semibold">Írd le, mit ettél</span>
             <span className="block text-sm opacity-80">
-              AI-elemzés – fényképezd le, vagy írd le, mit ettél
+              AI-rögzítés gépelve vagy diktálva – az adatbázisból számol
             </span>
           </span>
-          <ScanLine className="h-5 w-5 opacity-80" aria-hidden />
+          <Mic className="h-5 w-5 opacity-80" aria-hidden />
         </button>
       )}
       <div className="flex gap-1 rounded-2xl bg-black/5 p-1 dark:bg-white/5" role="tablist">
@@ -95,24 +95,16 @@ export function QuickLists({
             <div>
               <p className="font-medium">Hiányzik egy étel?</p>
               <p className="text-sm text-muted">
-                Add hozzá a közös adatbázishoz – a tápértékcímke beolvasásával vagy begépeléssel.
+                Add hozzá – a tápérték-táblázat képről is beolvasható. Mindenki megtalálja majd.
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to="/rogzites?mod=cimke"
-              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-sm font-medium"
-            >
-              <ScanLine className="h-4 w-4" aria-hidden /> Címke beolvasása
-            </Link>
-            <Link
-              to="/elelmiszer/uj"
-              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-sm font-medium"
-            >
-              <PencilLine className="h-4 w-4" aria-hidden /> Begépelés
-            </Link>
-          </div>
+          <Link
+            to="/elelmiszer/uj"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-sm font-medium"
+          >
+            <Plus className="h-4 w-4" aria-hidden /> Új étel hozzáadása
+          </Link>
         </Card>
       )}
     </div>

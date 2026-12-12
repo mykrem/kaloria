@@ -5,7 +5,7 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 
 <p align="center">
   <img src="docs/screenshots/07-naplo-light.png" width="200" alt="Napló">
-  <img src="docs/screenshots/08-ai-foto-dark.png" width="200" alt="AI ételfotó-elemzés">
+  <img src="docs/screenshots/08-ai-szoveg-dark.png" width="200" alt="Szöveges AI-rögzítés">
   <img src="docs/screenshots/05-vonalkod-talalat-light.png" width="200" alt="Vonalkódos találat">
   <img src="docs/screenshots/10-statisztika-dark.png" width="200" alt="Statisztika">
 </p>
@@ -14,15 +14,17 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 
 - 🔐 **Jelszó nélküli belépés passkey-jel** (WebAuthn): több eszköz, 10 helyreállító kód; az első felhasználó
   az admin, utána meghívókóddal lehet regisztrálni
-- 📸 **Ételfotó-elemzés** [Groq](https://groq.com) képes modellel (alapból `qwen/qwen3.8-27b`): tételek, becsült adag, kalória, makrók, megbízhatóság –
-  mindig szerkeszthető javaslatként
-- 🏷️ **Tápérték-címke beolvasása** és mentése saját ételként, vonalkóddal együtt
-- 🗣️ **Szöveges vagy diktált rögzítés** („reggelire 2 tojásos rántotta és egy kakaós csiga”)
-- 🔎 **Rétegzett keresés**: saját adatbázis → Open Food Facts (v3 API) → USDA FoodData Central (magyar fordítással),
-  a találatokból egy gombnyomással a naplóba
-- ✅ **Ellenőrzött tápértékek**: a külső adatbázisból jött tételt a címke alapján (akár beolvasva) ellenőrizni
-  kell, és ellenőrzött tételként kerül a saját adatbázisba; szűrő csak az ellenőrzött tételekre
-- 📷 **Vonalkód-olvasás** kamerával
+- 🗣️ **Szöveges vagy diktált AI-rögzítés** [Groq](https://groq.com) modellel („reggelire 2 tojásos rántotta és
+  egy kakaós csiga”): a tételeket a helyi adatbázisból számolja, ami ott nincs, abból új AI-étel lesz
+- ✨ **Név alapú AI-étel** vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell) – elmentve,
+  legközelebb kereshető
+- 🏷️ **Tápérték beolvasása képről** (táblázat vagy szöveg) az étel felvitelénél és szerkesztésénél
+- 🔎 **Rétegzett keresés**: helyi adatbázis → Open Food Facts (v3 API) → USDA FoodData Central (magyar
+  fordítással), a találatokból egy gombnyomással a naplóba; a vonalkódot csak akkor kérdezi a külső API-tól,
+  ha helyben nincs meg
+- ✅ **Ellenőrzött tápértékek**: a külső találat nem kerül az adatbázisba; ellenőrzés után közös, ellenőrzött
+  tételként menthető. Minden felvitt étel a szerver minden felhasználójának elérhető
+- 📷 **Vonalkód-olvasás** kamerával (a keresőben és az étel űrlapján)
 - 📒 Napló étkezésenként, kedvencek, legutóbbiak, másolás előző napról, víz, receptek
 - 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend
 - 📊 Statisztika (7/30/90 nap), heti AI-összefoglaló

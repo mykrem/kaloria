@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { todayISO, type LogEntryDto } from '@kaloria/shared';
 import { SearchPage } from './Search';
 import { QuickLists } from '../components/QuickLists';
-import { defaultMealId, useDay, useDeleteEntry, useSaveEntry } from '../lib/diary';
+import { defaultMealId, useDay, useDeleteEntry, useSaveEntry, entryFromFood } from '../lib/diary';
 import { useToast } from '../components/toast';
 import { date as fmtDate } from '../lib/format';
 import { parseISODate } from '@kaloria/shared';
@@ -63,7 +63,7 @@ export function AddFoodPage({ search = false }: { search?: boolean }) {
       onAdd={async ({ food, amount, unit, quick }) => {
         const id = crypto.randomUUID();
         await save.mutateAsync({
-          input: { id, date, mealTypeId: meal, foodId: food.id, amount, unit },
+          input: entryFromFood({ id, date, mealTypeId: meal }, food, amount, unit),
           food,
         });
         const where = mealName ? ` – ${mealName}` : '';

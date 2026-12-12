@@ -4,7 +4,7 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { BarcodeSchema, FoodInputSchema, validGtin } from '@kaloria/shared';
 import { favorites } from '../db/schema.js';
-import { FoodService } from '../foods/service.js';
+import { ExternalIdRe, FoodService, isExternalId } from '../foods/service.js';
 import { OpenFoodFacts } from '../foods/off.js';
 import { Usda } from '../foods/usda.js';
 import { badRequest, notFound } from '../lib/errors.js';
@@ -73,7 +73,13 @@ export async function foodRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/foods/:id', pre, async (req) => {
-    const { id } = parse(IdParam, req.params);
+    const { id } = parse(z.object({ id: z.string().uuid().or(z.string().regex(ExternalIdRe)) }), req.params);
+    // külső (OFF/USDA) találat: nincs az adatbázisban, a keresés gyorsítótárából jön
+    if (isExternalId(id)) {
+      const ext = await app.foods.getExternal(id);
+      if (!ext) throw notFound('A külső találat lejárt – keresd meg újra.');
+      return { food: ext };
+    }
     const f = await app.foods.get(id, req.user!.id, isAdmin(req));
     if (!f) throw notFound('Nincs ilyen élelmiszer.');
     return { food: f };

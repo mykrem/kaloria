@@ -17,7 +17,8 @@ export function VerifyPrompt({
 }: {
   food: FoodDto | null;
   onVerify: (f: FoodDto) => void;
-  onSkip: (f: FoodDto) => void;
+  /** hiányában csak az ellenőrzés választható (pl. recept összetevőjénél) */
+  onSkip?: (f: FoodDto) => void;
   onClose: () => void;
   skipLabel?: string;
 }) {
@@ -32,9 +33,11 @@ export function VerifyPrompt({
             <Button block size="lg" icon={<ShieldCheck className="h-5 w-5" />} onClick={() => onVerify(food)}>
               Ellenőrzés és mentés
             </Button>
-            <Button block variant="ghost" onClick={() => onSkip(food)}>
-              {skipLabel}
-            </Button>
+            {onSkip && (
+              <Button block variant="ghost" onClick={() => onSkip(food)}>
+                {skipLabel}
+              </Button>
+            )}
           </div>
         )
       }
@@ -44,8 +47,8 @@ export function VerifyPrompt({
           <p className="text-sm text-muted">
             A(z) <strong className="text-ink">{food.name}</strong> adatai külső adatbázisból (
             {SOURCE_LABELS[food.source].title}) származnak, és hibásak lehetnek. Vesd össze a csomagolás
-            címkéjével – akár be is olvashatod –, és mentés után ellenőrzött tételként a saját adatbázisba
-            kerül.
+            címkéjével – akár be is olvashatod –, és mentés után ellenőrzött tételként a közös adatbázisba
+            kerül. Ellenőrzés nélkül csak a naplóba kerül, az adatbázisba nem.
           </p>
           <div className="rounded-2xl bg-surface p-3 text-sm">
             <p className="font-medium">

@@ -74,6 +74,7 @@ export function PasskeysPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        back="/profil"
         title="Passkey-ek"
         subtitle="Az eszközök, amelyekkel be tudsz lépni"
         action={

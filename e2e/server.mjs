@@ -69,6 +69,23 @@ const LABEL = {
   confidence: 0.86,
   warnings: [],
 };
+const GENERIC = {
+  isFood: true,
+  name: 'Banán',
+  basis: 'g',
+  kcal: 89,
+  protein: 1.1,
+  carbs: 22.8,
+  sugar: 12.2,
+  fat: 0.3,
+  satFat: 0.1,
+  fiber: 2.6,
+  salt: 0,
+  servingSize: 120,
+  servingLabel: '1 közepes banán',
+  pieceGrams: 120,
+  confidence: 0.9,
+};
 const mock = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -81,15 +98,17 @@ const mock = createServer((req, res) => {
     const out =
       name === 'label_analysis'
         ? LABEL
-        : name === 'translation'
-          ? { english: 'food' }
-          : name === 'weekly_summary'
-            ? {
-                headline: 'Kiegyensúlyozott hét',
-                highlights: ['Átlagosan a cél közelében maradtál.'],
-                suggestions: ['Egyél több rostot.'],
-              }
-            : MEAL;
+        : name === 'generic_food'
+          ? GENERIC
+          : name === 'translation'
+            ? { english: 'food' }
+            : name === 'weekly_summary'
+              ? {
+                  headline: 'Kiegyensúlyozott hét',
+                  highlights: ['Átlagosan a cél közelében maradtál.'],
+                  suggestions: ['Egyél több rostot.'],
+                }
+              : MEAL;
     res.end(
       JSON.stringify({
         choices: [

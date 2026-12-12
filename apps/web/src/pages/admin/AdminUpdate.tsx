@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CloudDownload, RefreshCw, Terminal } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { date, relative } from '../../lib/format';
 import { Alert, Button, Card, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
+import { useConfirm } from '../../components/confirm';
 
 interface Release {
   version: string;
@@ -55,6 +56,7 @@ const plainNotes = (md: string) =>
 export function AdminUpdateSection() {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   // a kért célverzió: amíg el nem érjük, sűrűn kérdezünk (az app közben újraindul)
   const [target, setTarget] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
@@ -180,11 +182,13 @@ export function AdminUpdateSection() {
             icon={<CloudDownload className="h-4 w-4" />}
             loading={start.isPending || busy}
             disabled={busy}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
-                  `Frissíted a Kalóriát a(z) ${d.latest!.version} verzióra? Előtte automatikus mentés készül.`,
-                )
+                await confirm({
+                  title: `Frissítés: ${d.latest!.version}`,
+                  message: 'Frissíted a Kalóriát az új verzióra? Előtte automatikus mentés készül.',
+                  confirmLabel: 'Frissítés most',
+                })
               )
                 start.mutate(d.latest!.version);
             }}
@@ -211,11 +215,40 @@ export function AdminUpdateSection() {
           </Button>
         )}
       </div>
-      {showLog && d.log.length > 0 && (
-        <pre className="max-h-64 overflow-auto rounded-2xl bg-black/[.04] p-3 font-mono text-xs leading-relaxed dark:bg-white/5">
-          {d.log.join('\n')}
-        </pre>
-      )}
+      {showLog && d.log.length > 0 && <UpdateLog lines={d.log} />}
     </Card>
+  );
+}
+
+/** A frissítési napló: kitölti a képernyő szabad részét (az alsó menüsorig), és a végére görget. */
+function UpdateLog({ lines }: { lines: string[] }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      const nav = document.querySelector('nav[aria-label="Fő navigáció"]');
+      const bottom = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+      const free = Math.floor(bottom - el.getBoundingClientRect().top - 16);
+      el.style.height = `${Math.max(240, free)}px`;
+      return free;
+    };
+    // kevés hely: legalább 240 px, és odagörgetünk
+    if (fit() < 240) el.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lines.length]);
+  return (
+    <pre
+      ref={ref}
+      data-testid="update-log"
+      className="overflow-auto rounded-2xl bg-black/[.04] p-3 font-mono text-xs leading-relaxed dark:bg-white/5"
+    >
+      {lines.join('\n')}
+    </pre>
   );
 }

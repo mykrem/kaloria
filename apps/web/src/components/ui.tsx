@@ -64,10 +64,12 @@ export interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: ReactNode;
   error?: string | null;
   suffix?: ReactNode;
+  /** gomb a mező jobb szélén (pl. beolvasás kamerával) */
+  action?: ReactNode;
 }
 
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
-  { label, hint, error, suffix, className, id, ...rest },
+  { label, hint, error, suffix, action, className, id, ...rest },
   ref,
 ) {
   const auto = useId();
@@ -87,10 +89,11 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
             'h-12 w-full rounded-2xl border bg-card px-4 text-[16px] text-ink placeholder:text-muted/70 transition',
             'focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15',
             error ? 'border-red-500' : 'border-line',
-            suffix ? 'pr-14' : '',
+            suffix || action ? 'pr-14' : '',
           )}
           {...rest}
         />
+        {action && <span className="absolute inset-y-0 right-1.5 flex items-center">{action}</span>}
         {suffix && (
           <span className="absolute inset-y-0 right-4 flex items-center text-sm text-muted">{suffix}</span>
         )}

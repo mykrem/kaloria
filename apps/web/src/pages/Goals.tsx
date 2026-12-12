@@ -167,7 +167,11 @@ export function GoalsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Célok" subtitle="Kezdő javaslat Mifflin–St Jeor alapján, kézzel módosítható" />
+      <PageHeader
+        back="/profil"
+        title="Célok"
+        subtitle="Kezdő javaslat Mifflin–St Jeor alapján, kézzel módosítható"
+      />
       {error && <Alert tone="error">{error}</Alert>}
 
       <Card className="space-y-4">

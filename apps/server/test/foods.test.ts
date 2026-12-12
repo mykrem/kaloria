@@ -113,30 +113,43 @@ describe('élelmiszer API', () => {
     expect(r.json().message).toContain('Add meg a nevét');
   });
 
-  it('más felhasználó saját tételét nem szerkesztheti; a nem megosztottat nem is látja', async () => {
+  it('minden felvitt étel közös (a „shared: false” is), de csak a tulajdonos szerkesztheti', async () => {
     const priv = (
       await c.send('POST', '/api/foods', { ...manual, name: 'Titkos recept', shared: false })
     ).json().food;
-    const pub = (await c.send('POST', '/api/foods', { ...manual, name: 'Közös étel' })).json().food;
+    expect(priv.shared).toBe(true);
     await c.send('PUT', '/api/admin/registration', { mode: 'open' });
     const b = new Client(app);
     await register(b, new VirtualAuthenticator(ORIGIN), 'bela');
-    expect((await b.get(`/api/foods/${priv.id}`)).statusCode).toBe(404);
-    expect((await b.get(`/api/foods/${pub.id}`)).json().food.mine).toBe(false);
-    expect((await b.send('PUT', `/api/foods/${pub.id}`, manual)).statusCode).toBe(404);
+    expect((await b.get(`/api/foods/${priv.id}`)).json().food.mine).toBe(false);
+    expect((await b.send('PUT', `/api/foods/${priv.id}`, manual)).statusCode).toBe(404);
   });
 
-  it('vonalkód: OFF-ból lekérve, majd helyi gyorsítótárból', async () => {
+  it('vonalkód: OFF-ból lekérve, de nem mentjük; ellenőrzés után a helyi tétel jön, OFF-hívás nélkül', async () => {
     offFetch.mockResolvedValue(json(offProduct));
     const r1 = (await c.get('/api/foods/barcode/5998817311110')).json();
-    expect(r1.food).toMatchObject({ name: 'Trappista sajt', source: 'off' });
+    expect(r1.food).toMatchObject({ name: 'Trappista sajt', source: 'off', verified: false });
+    expect(r1.food.id).toBe('ext-off-5998817311110');
     expect(offFetch).toHaveBeenCalledTimes(1);
     const [url, init] = offFetch.mock.calls[0]!;
     expect(String(url)).toContain('/api/v3/product/5998817311110');
     expect((init as RequestInit).headers).toMatchObject({ 'User-Agent': 'Kaloria-test/1.0' });
-    const r2 = (await c.get('/api/foods/barcode/5998817311110')).json();
-    expect(r2.food.id).toBe(r1.food.id);
-    expect(offFetch).toHaveBeenCalledTimes(1);
+    // a külső találat visszatölthető (ellenőrző nézet), de az adatbázisban nincs
+    expect((await c.get(`/api/foods/${r1.food.id}`)).json().food.name).toBe('Trappista sajt');
+    expect((await c.get('/api/foods/search?q=trappista&external=0')).json().items).toHaveLength(0);
+    // második lekérés: még nincs helyben → újra az OFF-ot kérdezi
+    await c.get('/api/foods/barcode/5998817311110');
+    expect(offFetch).toHaveBeenCalledTimes(2);
+
+    // ellenőrzés → saját tétel; onnantól a vonalkód és a keresés is ezt adja, OFF-hívás nélkül
+    const mine = (
+      await c.send('POST', '/api/foods', { ...manual, name: 'Trappista sajt', barcode: '5998817311110' })
+    ).json().food;
+    expect((await c.get('/api/foods/barcode/5998817311110')).json().food.id).toBe(mine.id);
+    expect(offFetch).toHaveBeenCalledTimes(2);
+    expect((await c.get('/api/foods/search?q=5998817311110')).json().items[0].id).toBe(mine.id);
+    const s = (await c.get('/api/foods/search?q=trappista')).json();
+    expect(s.items.map((i: { id: string }) => i.id)).toEqual([mine.id]);
   });
 
   it('vonalkód: hibás ellenőrzőjegy és ismeretlen termék', async () => {

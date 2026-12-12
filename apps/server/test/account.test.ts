@@ -117,7 +117,7 @@ describe('export / import', () => {
 });
 
 describe('fiók törlése', () => {
-  it('megerősítés kell; a privát ételek nem maradnak árván láthatók', async () => {
+  it('megerősítés kell; a receptek nem maradnak árván láthatók, a felvitt ételek közösek maradnak', async () => {
     await c.send('PUT', '/api/admin/registration', { mode: 'open' });
     const b = new Client(app);
     await register(b, new VirtualAuthenticator(ORIGIN), 'bela');
@@ -135,8 +135,8 @@ describe('fiók törlése', () => {
     expect(r.statusCode, r.body).toBe(200);
     expect((await b.get('/api/auth/me')).json().user).toBeNull();
 
-    // anna nem látja béla privát ételét és receptjét, a megosztott megmarad
-    expect((await c.get(`/api/foods/${priv.id}`)).statusCode).toBe(404);
+    // béla receptje törlődik; a felvitt ételei (minden étel közös) névtelenül megmaradnak
+    expect((await c.get(`/api/foods/${priv.id}`)).statusCode).toBe(200);
     expect((await c.get(`/api/foods/${pub.id}`)).statusCode).toBe(200);
     const s = (await c.get('/api/foods/search?q=titkos')).json();
     expect(JSON.stringify(s)).not.toContain('Titkos recept');

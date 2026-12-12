@@ -41,6 +41,30 @@ function withTotals(d: DayDto): DayDto {
 }
 
 /** Kliensoldali bejegyzés (optimista frissítéshez és offline módhoz) – ugyanaz a számítás, mint a szerveren. */
+/**
+ * Naplóbejegyzés egy ételből. A külső (OFF/USDA), nem ellenőrzött találat nincs az adatbázisban: ilyenkor
+ * tápérték-pillanatkép kerül a naplóba (foodId nélkül).
+ */
+export function entryFromFood(
+  base: Pick<LogEntryInput, 'id' | 'date' | 'mealTypeId'>,
+  food: FoodDto,
+  amount: number,
+  unit: string,
+): LogEntryInput {
+  if (!food.id.startsWith('ext-')) return { ...base, foodId: food.id, amount, unit };
+  const grams = toBaseQty(amount, unit, food) ?? amount;
+  return {
+    ...base,
+    amount,
+    unit,
+    name: food.name,
+    brand: food.brand,
+    source: food.source,
+    grams,
+    nutrients: scaleNutrients(food, grams),
+  };
+}
+
 export function localEntry(input: LogEntryInput, food?: FoodDto): LogEntryDto {
   const now = Date.now();
   let n: Nutrients;

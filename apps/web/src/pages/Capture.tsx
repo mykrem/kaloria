@@ -1,36 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Check, ImagePlus, Mic, MicOff, Plus, ScanText, Sparkles, Trash2, Type } from 'lucide-react';
+import { BadgeCheck, Check, Database, Mic, MicOff, Plus, Sparkles, Trash2 } from 'lucide-react';
 import {
   scaleNutrients,
   sumNutrients,
   todayISO,
   type AiItem,
   type AiStatus,
-  type FoodDto,
-  type LabelAnalysis,
-  type MealAnalysis,
+  type TextAnalysis,
+  type TextItem,
 } from '@kaloria/shared';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { resizeImage } from '../lib/image';
 import { num, parseNum } from '../lib/format';
 import { defaultMealId, useDay, useSaveEntry } from '../lib/diary';
-import { Alert, Button, Card, PageHeader, Skeleton } from '../components/ui';
+import { Alert, Badge, Button, Card, PageHeader, Skeleton } from '../components/ui';
 import { ConfidenceMeter, MacroLine } from '../components/food';
 import { useToast } from '../components/toast';
 import { cn } from '../lib/cn';
-import { FoodFormPage } from './FoodForm';
 
-type Mode = 'photo' | 'label' | 'text';
-
-const MODES: { id: Mode; label: string; icon: typeof Camera }[] = [
-  { id: 'photo', label: 'Ételfotó', icon: Camera },
-  { id: 'label', label: 'Címke', icon: ScanText },
-  { id: 'text', label: 'Szöveg', icon: Type },
-];
-
-interface EditItem extends AiItem {
+interface EditItem extends TextItem {
   key: string;
   /** az eredeti becslés (a gramm módosításakor arányosan skálázunk) */
   base: AiItem;
@@ -38,7 +27,7 @@ interface EditItem extends AiItem {
   include: boolean;
 }
 
-const toEdit = (it: AiItem, i: number): EditItem => ({
+const toEdit = (it: TextItem, i: number): EditItem => ({
   ...it,
   key: `${i}-${it.name}`,
   base: it,
@@ -46,36 +35,23 @@ const toEdit = (it: AiItem, i: number): EditItem => ({
   include: true,
 });
 
+/** AI-rögzítés: szöveges (gépelt vagy diktált) leírásból; a tételeket a helyi adatbázisból számoljuk. */
 export function CapturePage() {
-  const [params, setParams] = useSearchParams();
-  const mode = (params.get('mod') as Mode) || 'photo';
+  const [params] = useSearchParams();
   const date = params.get('datum') ?? todayISO();
   const status = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api<AiStatus>('/ai/status') });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [meal, setMeal] = useState<MealAnalysis | null>(null);
-  const [label, setLabel] = useState<LabelAnalysis | null>(null);
+  const [meal, setMeal] = useState<TextAnalysis | null>(null);
   const qc = useQueryClient();
 
-  const setMode = (m: Mode) => {
-    const next = new URLSearchParams(params);
-    next.set('mod', m);
-    setParams(next, { replace: true });
-    reset();
-  };
-  const reset = () => {
-    setMeal(null);
-    setLabel(null);
-    setPreview(null);
-    setError(null);
-  };
-
-  async function run<T>(fn: () => Promise<T>, onOk: (r: T) => void) {
+  async function analyze(text: string) {
     setBusy(true);
     setError(null);
     try {
-      onOk(await fn());
+      setMeal((await api<{ analysis: TextAnalysis }>('/ai/text', { body: { text } })).analysis);
+      // az újonnan generált AI-ételek azonnal kereshetők
+      void qc.invalidateQueries({ queryKey: ['search'] });
     } catch (e) {
       setError(
         e instanceof ApiError && e.offline ? 'Az AI-elemzéshez internetkapcsolat kell.' : errorMessage(e),
@@ -84,28 +60,6 @@ export function CapturePage() {
       setBusy(false);
       void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
     }
-  }
-
-  async function onImage(file: File) {
-    reset();
-    let dataUrl: string;
-    try {
-      dataUrl = await resizeImage(file);
-    } catch (e) {
-      setError((e as Error).message);
-      return;
-    }
-    setPreview(dataUrl);
-    if (mode === 'label')
-      await run(
-        () => api<{ label: LabelAnalysis }>('/ai/label', { body: { image: dataUrl } }),
-        (r) => setLabel(r.label),
-      );
-    else
-      await run(
-        () => api<{ analysis: MealAnalysis }>('/ai/photo', { body: { image: dataUrl } }),
-        (r) => setMeal(r.analysis),
-      );
   }
 
   const st = status.data;
@@ -121,30 +75,9 @@ export function CapturePage() {
             ? 'Saját kulccsal'
             : left !== null
               ? `Ma még ${num(left)} elemzés érhető el`
-              : 'Fotó, címke vagy szöveg alapján'
+              : 'Írd le vagy mondd el, mit ettél'
         }
       />
-
-      <div
-        className="flex gap-1 rounded-2xl bg-black/5 p-1 dark:bg-white/5"
-        role="tablist"
-        aria-label="Rögzítés módja"
-      >
-        {MODES.map(({ id, label: l, icon: Icon }) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={mode === id}
-            onClick={() => setMode(id)}
-            className={cn(
-              'flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-medium transition',
-              mode === id ? 'bg-card shadow-sm' : 'text-muted',
-            )}
-          >
-            <Icon className="h-4 w-4" aria-hidden /> {l}
-          </button>
-        ))}
-      </div>
 
       {st && !st.configured && (
         <Alert tone="info" title="Az AI-funkciók nincsenek beállítva">
@@ -157,38 +90,13 @@ export function CapturePage() {
       {error && (
         <Alert tone="error">
           {error}{' '}
-          <Link to="/elelmiszer/uj" className="font-medium underline">
-            Kézi rögzítés
+          <Link to="/kereses" className="font-medium underline">
+            Keresés
           </Link>
         </Alert>
       )}
 
-      {mode !== 'text' && !meal && !label && (
-        <ImagePicker
-          busy={busy}
-          preview={preview}
-          disabled={st ? !st.configured : true}
-          hint={
-            mode === 'label'
-              ? 'Fényképezd le a tápérték-táblázatot egyenesen, jó fényben. A termék a saját adatbázisodba kerül.'
-              : 'Fényképezd le a tányért felülről. Egy evőeszköz a képen segít az adag becslésében.'
-          }
-          onFile={onImage}
-        />
-      )}
-
-      {mode === 'text' && !meal && (
-        <TextInput
-          busy={busy}
-          disabled={st ? !st.configured : true}
-          onSubmit={(text) =>
-            run(
-              () => api<{ analysis: MealAnalysis }>('/ai/text', { body: { text } }),
-              (r) => setMeal(r.analysis),
-            )
-          }
-        />
-      )}
+      {!meal && <TextInput busy={busy} disabled={st ? !st.configured : true} onSubmit={analyze} />}
 
       {busy && (
         <Card className="space-y-3" aria-live="polite">
@@ -200,84 +108,8 @@ export function CapturePage() {
         </Card>
       )}
 
-      {meal && <MealResult analysis={meal} date={date} preview={preview} onReset={reset} />}
-      {label && <LabelResult label={label} date={date} onReset={reset} />}
+      {meal && <MealResult analysis={meal} date={date} onReset={() => setMeal(null)} />}
     </div>
-  );
-}
-
-function ImagePicker({
-  busy,
-  preview,
-  disabled,
-  hint,
-  onFile,
-}: {
-  busy: boolean;
-  preview: string | null;
-  disabled: boolean;
-  hint: string;
-  onFile: (f: File) => void;
-}) {
-  const cam = useRef<HTMLInputElement>(null);
-  const gal = useRef<HTMLInputElement>(null);
-  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (f) onFile(f);
-  };
-  return (
-    <Card className="space-y-4 text-center">
-      {preview ? (
-        <img src={preview} alt="A kiválasztott kép" className="mx-auto max-h-72 rounded-2xl object-contain" />
-      ) : (
-        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-brand-100 text-brand-700 dark:bg-brand-900/60 dark:text-brand-300">
-          <Camera className="h-9 w-9" aria-hidden />
-        </div>
-      )}
-      <p className="text-sm text-muted">{hint}</p>
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          size="lg"
-          icon={<Camera className="h-5 w-5" />}
-          disabled={disabled || busy}
-          onClick={() => cam.current?.click()}
-        >
-          Fotó
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
-          icon={<ImagePlus className="h-5 w-5" />}
-          disabled={disabled || busy}
-          onClick={() => gal.current?.click()}
-        >
-          Galéria
-        </Button>
-      </div>
-      <input
-        ref={cam}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={pick}
-        aria-label="Fénykép készítése"
-        data-testid="camera-input"
-      />
-      <input
-        ref={gal}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic"
-        className="hidden"
-        onChange={pick}
-        aria-label="Kép kiválasztása"
-        data-testid="gallery-input"
-      />
-      <p className="text-xs text-muted">
-        A képet kicsinyítve, metaadatok nélkül küldjük el, és elemzés után nem tároljuk.
-      </p>
-    </Card>
   );
 }
 
@@ -388,12 +220,10 @@ function TextInput({
 function MealResult({
   analysis,
   date,
-  preview,
   onReset,
 }: {
-  analysis: MealAnalysis;
+  analysis: TextAnalysis;
   date: string;
-  preview: string | null;
   onReset: () => void;
 }) {
   const [items, setItems] = useState<EditItem[]>(() => analysis.items.map(toEdit));
@@ -443,13 +273,6 @@ function MealResult({
 
   return (
     <div className="space-y-3">
-      {preview && (
-        <img
-          src={preview}
-          alt="Az elemzett étel"
-          className="max-h-48 w-full rounded-[var(--radius-card)] object-cover"
-        />
-      )}
       <Card className="space-y-2">
         <div className="flex items-center justify-between">
           <p className="font-semibold">Becslés · {num(total.kcal)} kcal</p>
@@ -459,7 +282,8 @@ function MealResult({
         </div>
         <MacroLine n={total} />
         <p className="text-xs text-muted">
-          Az AI javaslata – ellenőrizd és módosítsd a mennyiségeket mentés előtt.
+          A helyi adatbázisban megtalált ételeket onnan számoljuk; az újakat AI-ételként elmentjük, így
+          legközelebb kereshetők. Ellenőrizd a mennyiségeket mentés előtt.
         </p>
       </Card>
       {analysis.warnings.length > 0 && (
@@ -512,7 +336,25 @@ function MealResult({
                 </span>
                 <MacroLine n={it} kcal={false} className="basis-full text-xs" />
               </div>
-              {it.note && <p className="pl-8 text-xs text-muted">{it.note}</p>}
+              <p className="flex flex-wrap items-center gap-2 pl-8 text-xs text-muted">
+                {it.origin === 'local' ? (
+                  <Badge tone="brand">
+                    {it.food?.verified ? (
+                      <BadgeCheck className="h-3 w-3" aria-hidden />
+                    ) : (
+                      <Database className="h-3 w-3" aria-hidden />
+                    )}
+                    Adatbázisból
+                  </Badge>
+                ) : it.origin === 'generated' ? (
+                  <Badge tone="violet">
+                    <Sparkles className="h-3 w-3" aria-hidden /> Új AI-étel
+                  </Badge>
+                ) : (
+                  <Badge tone="violet">AI-becslés</Badge>
+                )}
+                {it.note}
+              </p>
             </li>
           ))}
         </ul>
@@ -550,6 +392,21 @@ function MealResult({
           icon={<Plus className="h-5 w-5" />}
           onClick={async () => {
             for (const it of chosen) {
+              // adatbázisbeli étel: a szerver számol belőle (és a top/legutóbbi listákban is megjelenik)
+              if (it.food) {
+                await save.mutateAsync({
+                  input: {
+                    id: crypto.randomUUID(),
+                    date,
+                    mealTypeId: mealId,
+                    foodId: it.food.id,
+                    name: it.name.trim() || it.food.name,
+                    amount: it.grams,
+                    unit: it.food.basis,
+                  },
+                });
+                continue;
+              }
               await save.mutateAsync({
                 input: {
                   id: crypto.randomUUID(),
@@ -580,61 +437,6 @@ function MealResult({
           Hozzáadás a naplóhoz
         </Button>
       </div>
-    </div>
-  );
-}
-
-function LabelResult({ label, date, onReset }: { label: LabelAnalysis; date: string; onReset: () => void }) {
-  const nav = useNavigate();
-  const [params] = useSearchParams();
-  if (!label.isLabel)
-    return (
-      <Card className="space-y-3 text-center">
-        <p className="font-medium">Nem találtam tápérték-címkét a képen.</p>
-        <Button variant="secondary" onClick={onReset}>
-          Új fotó
-        </Button>
-      </Card>
-    );
-  const etk = params.get('etkezes');
-  return (
-    <div className="space-y-3">
-      <Card className="flex items-center justify-between gap-3">
-        <div>
-          <p className="font-semibold">Leolvasott címke</p>
-          <p className="text-sm text-muted">Ellenőrizd az értékeket, majd mentsd az adatbázisba.</p>
-        </div>
-        <div className="w-28">
-          <ConfidenceMeter value={label.confidence} />
-        </div>
-      </Card>
-      {label.warnings.length > 0 && (
-        <Alert tone="warn">
-          <ul className="list-disc pl-4">
-            {label.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </Alert>
-      )}
-      <FoodFormPage
-        prefill={{
-          name: label.name,
-          brand: label.brand,
-          barcode: label.barcode,
-          basis: label.basis,
-          servingSize: label.servingSize,
-          servingLabel: label.servingLabel,
-          ingredients: label.ingredients,
-          allergens: label.allergens,
-          nutrients: label,
-          source: 'label',
-          confidence: label.confidence,
-        }}
-        onSaved={(f: FoodDto) =>
-          nav(`/hozzaadas?datum=${date}${etk ? `&etkezes=${etk}` : ''}&mutat=${f.id}`, { replace: true })
-        }
-      />
     </div>
   );
 }

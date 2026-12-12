@@ -5,6 +5,39 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.2.0] – 2026-12-12
+
+### Új
+
+- Név alapú AI-étel vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell): a keresőben
+  „AI-étel” gombbal, az admin Ételadatbázis „AI ételek” fülén generáló mezővel. Ha már van ilyen nevű étel,
+  azt adja AI-hívás nélkül.
+- Szöveges AI-rögzítés: előbb a helyi adatbázisban keres; a megtalált ételt onnan számolja, az újat közös
+  AI-ételként menti, így legközelebb kereshető.
+- Étel felvitele / szerkesztése: „Beolvasás képről” (tápérték-táblázat vagy -szöveg) mindig a tápérték
+  fölött; kamerás vonalkód-beolvasás a vonalkód mező jobb szélén.
+- Saját megerősítő ablakok a böngésző felugró ablakai helyett.
+- Vissza nyíl a Profil minden aloldalán (célok, testsúly, receptek, passkey-ek, adataim).
+- A frissítési napló kitölti a képernyő szabad részét.
+
+### Változott
+
+- A külső keresések (Open Food Facts, USDA) találatai nem kerülnek az adatbázisba; csak ellenőrzés után,
+  ellenőrzött tételként. A már elmentett, nem ellenőrzött külső tételek a frissítéskor törlődnek (a
+  naplóbejegyzések megmaradnak).
+- Vonalkódnál előbb a helyi adatbázis, a külső API-t csak akkor kérdezi, ha helyben nincs találat.
+- Minden felvitt étel mindenkinek elérhető; a „Hozzáadás a közös adatbázishoz” jelölő megszűnt.
+- Hiányzó ételnél egyetlen „Új étel hozzáadása” belépő (a képről beolvasás az űrlapon van).
+
+### Eltávolítva
+
+- Ételfotó alapú AI-elemzés és a külön címkebeolvasó mód – az AI-rögzítés csak szöveges.
+
+### Javítva
+
+- Az elmentett, ellenőrzött termék vonalkódját újra beolvasva (vagy a keresőbe írva) ismét a mentett tétel
+  jelenik meg.
+
 ## [2.1.0] - 2026-12-12
 
 ### Új

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '../lib/cn';
-import { BadgeCheck, Barcode, Loader2, Plus, ScanLine, Search as SearchIcon, WifiOff } from 'lucide-react';
+import { BadgeCheck, Barcode, Loader2, Plus, Search as SearchIcon, Sparkles, WifiOff } from 'lucide-react';
 import { needsVerification, SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, STICKY_TOP } from '../components/ui';
@@ -33,11 +33,14 @@ export function SearchPage({
   subtitle = 'Saját adatbázis, Open Food Facts és USDA',
   header,
   emptyContent,
+  requireVerified = false,
 }: {
   onAdd?: (p: AddPayload) => Promise<void>;
   title?: string;
   subtitle?: string;
   header?: React.ReactNode;
+  /** a külső találat csak ellenőrzés után használható (recept összetevője) */
+  requireVerified?: boolean;
   /** üres keresőmezőnél (pl. legutóbbiak, kedvencek) */
   emptyContent?: (
     open: (f: FoodDto, last?: { amount: number; unit: string } | null) => void,
@@ -55,6 +58,25 @@ export function SearchPage({
   const [initial, setInitial] = useState<{ amount: number; unit: string } | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const qc = useQueryClient();
+
+  /** név alapú AI-étel (általános, vonalkód nélküli ételekhez); a helyi találatot választja, ha van */
+  async function generate(name: string) {
+    setGenerating(true);
+    try {
+      const r = await api<{ food: FoodDto; existing: boolean }>('/foods/generate', { body: { name } });
+      if (!r.existing) toast(`AI-étel létrehozva: ${r.food.name}`, 'success');
+      void qc.invalidateQueries({ queryKey: ['search'] });
+      void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
+      setInitial(null);
+      setSelected(r.food);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   useEffect(() => {
     const next = new URLSearchParams(params);
@@ -195,23 +217,16 @@ export function SearchPage({
       {notFoundCode && (
         <Card className="space-y-3">
           <p className="font-medium">Nincs adat a(z) {notFoundCode} vonalkódhoz.</p>
-          <p className="text-sm text-muted">Olvasd be a csomagolás tápértékcímkéjét, vagy vidd fel kézzel.</p>
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              icon={<ScanLine className="h-4 w-4" />}
-              onClick={() => nav(`/rogzites?mod=cimke&vonalkod=${notFoundCode}`)}
-            >
-              Címke beolvasása
-            </Button>
-            <Button
-              variant="secondary"
-              icon={<Plus className="h-4 w-4" />}
-              onClick={() => nav(`/elelmiszer/uj?vonalkod=${notFoundCode}`)}
-            >
-              Kézi felvitel
-            </Button>
-          </div>
+          <p className="text-sm text-muted">
+            Vedd fel: a tápérték-táblázat képről is beolvasható, és utána mindenki megtalálja.
+          </p>
+          <Button
+            variant="secondary"
+            icon={<Plus className="h-4 w-4" />}
+            onClick={() => nav(`/elelmiszer/uj?vonalkod=${notFoundCode}`)}
+          >
+            Új étel hozzáadása
+          </Button>
         </Card>
       )}
 
@@ -251,7 +266,7 @@ export function SearchPage({
           ) : (
             !full.isFetching && (
               <EmptyState icon={<SearchIcon className="h-6 w-6" />} title="Nincs találat">
-                Próbáld más szóval, olvasd be a címkét, vagy vidd fel kézzel.
+                Próbáld más szóval, kérj AI-ételt, vagy vidd fel az ételt.
               </EmptyState>
             )
           )}
@@ -271,14 +286,21 @@ export function SearchPage({
               to={`/elelmiszer/uj?nev=${encodeURIComponent(dq)}`}
               className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-sm font-medium"
             >
-              <Plus className="h-4 w-4" /> Új élelmiszer: „{dq}”
+              <Plus className="h-4 w-4" /> Új étel: „{dq}”
             </Link>
-            <Link
-              to="/rogzites?mod=cimke"
-              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-sm font-medium"
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => void generate(dq)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-sm font-medium disabled:opacity-60"
             >
-              <ScanLine className="h-4 w-4" /> Címke beolvasása
-            </Link>
+              {generating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4 text-violet-600" />
+              )}
+              AI-étel: „{dq}”
+            </button>
           </div>
         </>
       )}
@@ -292,15 +314,19 @@ export function SearchPage({
           const back = `${location.pathname}${location.search}`;
           nav(`/elelmiszer/ellenorzes/${f.id}?vissza=${encodeURIComponent(back)}`);
         }}
-        onSkip={(f) => {
-          const quick = verify?.quick;
-          setVerify(null);
-          if (quick && quickAdd) quickAdd(f, null, true);
-          else {
-            setInitial(null);
-            setSelected(f);
-          }
-        }}
+        onSkip={
+          requireVerified
+            ? undefined
+            : (f) => {
+                const quick = verify?.quick;
+                setVerify(null);
+                if (quick && quickAdd) quickAdd(f, null, true);
+                else {
+                  setInitial(null);
+                  setSelected(f);
+                }
+              }
+        }
       />
 
       {scan && <BarcodeScanner onDetected={onBarcode} onClose={() => setScan(false)} />}

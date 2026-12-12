@@ -12,7 +12,7 @@ import { decryptSecret } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
 import { fetchWithRetry, UpstreamError } from '../lib/http.js';
 
-export type AiKind = 'photo' | 'label' | 'text' | 'summary' | 'translate' | 'test';
+export type AiKind = 'photo' | 'label' | 'text' | 'generate' | 'summary' | 'translate' | 'test';
 
 export class AiError extends HttpError {
   constructor(status: number, code: string, message: string) {

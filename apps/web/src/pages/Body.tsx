@@ -67,6 +67,7 @@ export function BodyPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        back="/profil"
         title="Testsúly és méretek"
         action={
           <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>

@@ -1,19 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Barcode, Plus, ScanText, Trash2 } from 'lucide-react';
 import {
   FoodInputSchema,
   kcalFromMacros,
   NUTRIENT_KEYS,
   NUTRIENT_LABELS,
   type FoodDto,
+  type LabelAnalysis,
   type NutrientKey,
 } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { num, parseNum } from '../lib/format';
 import { Alert, Button, Card, Field, PageHeader, Spinner } from '../components/ui';
 import { useToast } from '../components/toast';
+import { BarcodeScanner } from '../components/BarcodeScanner';
+import { resizeImage } from '../lib/image';
 
 type Values = Record<NutrientKey, string>;
 const emptyValues = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as Values;
@@ -65,7 +68,12 @@ export function FoodFormPage({
   const [pieceGrams, setPieceGrams] = useState('');
   const [ingredients, setIngredients] = useState(prefill?.ingredients ?? '');
   const [allergens, setAllergens] = useState(prefill?.allergens ?? '');
-  const [shared, setShared] = useState(true);
+  const [source, setSource] = useState<'own' | 'label' | 'ai'>(prefill?.source ?? 'own');
+  const [confidence, setConfidence] = useState(prefill?.confidence);
+  const [scanBarcode, setScanBarcode] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanWarnings, setScanWarnings] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [vals, setVals] = useState<Values>(() => {
     const v = { ...emptyValues };
     for (const k of NUTRIENT_KEYS) v[k] = fmt(prefill?.nutrients?.[k]);
@@ -85,7 +93,6 @@ export function FoodFormPage({
     setPieceGrams(fmt(f.units.find((u) => u.unit === 'db')?.grams));
     setIngredients(f.ingredients ?? '');
     setAllergens(f.allergens ?? '');
-    setShared(f.shared);
     setVals(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, fmt(f[k])])) as Values);
   }, [existing.data]);
 
@@ -110,9 +117,8 @@ export function FoodFormPage({
         servingLabel: servingLabel || null,
         ingredients: ingredients || null,
         allergens: allergens || null,
-        shared,
-        source: prefill?.source ?? 'own',
-        confidence: prefill?.confidence,
+        source,
+        confidence,
         units: parseNum(pieceGrams) ? [{ unit: 'db', grams: parseNum(pieceGrams)! }] : [],
         kcal: kcal ?? calc,
         protein: n('protein') ?? 0,
@@ -153,6 +159,36 @@ export function FoodFormPage({
     onError: (e) => toast(errorMessage(e), 'error'),
   });
 
+  /** Tápérték-táblázat vagy -szöveg képről (AI): kitölti az űrlapot; a név/márka/vonalkód csak ha üres. */
+  async function scanImage(file: File) {
+    setScanning(true);
+    try {
+      const image = await resizeImage(file);
+      const { label } = await api<{ label: LabelAnalysis }>('/ai/label', { body: { image } });
+      if (!label.isLabel) {
+        toast('Nem találtam tápértéket a képen.', 'error');
+        return;
+      }
+      if (!name.trim()) setName(label.name);
+      if (!brand.trim() && label.brand) setBrand(label.brand);
+      if (!barcode && label.barcode) setBarcode(label.barcode);
+      setBasis(label.basis);
+      if (label.servingSize) setServing(fmt(label.servingSize));
+      if (label.servingLabel) setServingLabel(label.servingLabel);
+      if (label.ingredients) setIngredients(label.ingredients);
+      if (label.allergens) setAllergens(label.allergens);
+      setVals(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, fmt(label[k])])) as Values);
+      setSource('label');
+      setConfidence(label.confidence);
+      setScanWarnings(label.warnings);
+      toast('Beolvasva – nézd át az értékeket');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setScanning(false);
+    }
+  }
+
   if (editing && existing.isLoading) return <Spinner />;
 
   return (
@@ -175,6 +211,16 @@ export function FoodFormPage({
             inputMode="numeric"
             value={barcode}
             onChange={(e) => setBarcode(e.target.value.replace(/\D/g, '').slice(0, 14))}
+            action={
+              <button
+                type="button"
+                aria-label="Vonalkód beolvasása kamerával"
+                onClick={() => setScanBarcode(true)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <Barcode className="h-5 w-5" />
+              </button>
+            }
           />
         </div>
         <fieldset className="space-y-1.5">
@@ -199,6 +245,46 @@ export function FoodFormPage({
           </div>
         </fieldset>
       </Card>
+
+      <Card className="flex items-center gap-3">
+        <div className="flex-1">
+          <p className="font-medium">Beolvasás képről</p>
+          <p className="text-sm text-muted">
+            Fényképezd le a tápérték-táblázatot vagy -szöveget, az AI kitölti az értékeket.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          icon={<ScanText className="h-4 w-4" />}
+          loading={scanning}
+          onClick={() => fileRef.current?.click()}
+        >
+          Beolvasás
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          data-testid="label-scan-input"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void scanImage(f);
+          }}
+        />
+      </Card>
+      {scanWarnings.length > 0 && (
+        <Alert tone="warn">
+          <ul className="list-disc pl-4">
+            {scanWarnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
 
       <Card className="space-y-3">
         <p className="text-sm font-semibold uppercase tracking-wider text-muted">Tápérték / 100 {basis}</p>
@@ -259,18 +345,6 @@ export function FoodFormPage({
           />
         </div>
         <Field label="Allergének" value={allergens} onChange={(e) => setAllergens(e.target.value)} />
-        <label className="flex items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-5 w-5 accent-brand-600"
-            checked={shared}
-            onChange={(e) => setShared(e.target.checked)}
-          />
-          <span>
-            Hozzáadás a közös adatbázishoz
-            <span className="block text-muted">A szerver minden felhasználója megtalálja a keresésben.</span>
-          </span>
-        </label>
       </Card>
 
       <div className="flex gap-2">
@@ -294,6 +368,15 @@ export function FoodFormPage({
           {submitLabel ?? (editing ? 'Mentés' : 'Mentés az adatbázisba')}
         </Button>
       </div>
+      {scanBarcode && (
+        <BarcodeScanner
+          onDetected={(code) => {
+            setBarcode(code);
+            setScanBarcode(false);
+          }}
+          onClose={() => setScanBarcode(false)}
+        />
+      )}
     </form>
   );
 }

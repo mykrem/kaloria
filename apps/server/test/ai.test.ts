@@ -151,27 +151,40 @@ describe('strict JSON séma', () => {
 });
 
 describe('AI végpontok', () => {
-  it('fotóelemzés: Groq chat-completions kérés, validálás, plauzibilitás, naplózott költség', async () => {
+  it('címke képről: Groq vision kérés EXIF nélkül, validálás, naplózott költség; fotóelemzés nincs', async () => {
     const cap: Captured[] = [];
+    const label = {
+      isLabel: true,
+      name: 'Zabfalat',
+      brand: null,
+      barcode: '5998817311110',
+      basis: 'g',
+      kcal: 412,
+      protein: 9.5,
+      carbs: 66,
+      sugar: 21,
+      fat: 11,
+      satFat: 3.2,
+      fiber: 6.5,
+      salt: 0.4,
+      servingSize: 30,
+      servingLabel: null,
+      ingredients: null,
+      allergens: null,
+      confidence: 0.9,
+      warnings: [],
+    };
     const c = await setup(
       undefined,
-      mockGroq(cap, () => meal),
+      mockGroq(cap, () => label),
     );
-    const r = await c.send('POST', '/api/ai/photo', {
-      image: jpegWithExif().toString('base64'),
-      note: 'fél adag',
-    });
+    const r = await c.send('POST', '/api/ai/label', { image: jpegWithExif().toString('base64') });
     expect(r.statusCode, r.body).toBe(200);
-    const j = r.json();
-    expect(j.analysis.items).toHaveLength(2);
-    expect(j.analysis.items[1].confidence).toBeLessThanOrEqual(0.4);
-    expect(j.analysis.warnings.join(' ')).toMatch(/Hasábburgonya/);
-    expect(j.totals.kcal).toBe(1330);
+    expect(r.json().label).toMatchObject({ name: 'Zabfalat', kcal: 412, barcode: '5998817311110' });
 
     const req = cap[0]!;
     expect(req.url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(req.auth).toBe('Bearer gsk_env_kulcs_1234567890abcdef');
-    expect(req.body!.model).toBe('qwen/qwen3.8-27b');
     const messages = req.body!.messages as {
       content: string | { type: string; image_url?: { url: string } }[];
     }[];
@@ -180,12 +193,92 @@ describe('AI végpontok', () => {
     expect(url).toMatch(/^data:image\/jpeg;base64,/);
     expect(Buffer.from(url.split(',')[1]!, 'base64').includes(Buffer.from('GPS'))).toBe(false);
     const rf = req.body!.response_format as { type: string; json_schema: { strict: boolean; name: string } };
-    expect(rf).toMatchObject({ type: 'json_schema', json_schema: { strict: true, name: 'meal_analysis' } });
+    expect(rf).toMatchObject({ type: 'json_schema', json_schema: { strict: true, name: 'label_analysis' } });
 
     const st = (await c.get('/api/ai/status')).json();
     expect(st).toMatchObject({ configured: true, usedToday: 1, ownKey: false });
     // a kulcs soha nem kerül a kliensre
     expect(JSON.stringify(st)).not.toContain('gsk_env');
+    // az ételfotó-elemzés megszűnt
+    expect((await c.send('POST', '/api/ai/photo', { image: 'x'.repeat(200) })).statusCode).toBe(404);
+  });
+
+  it('szöveges rögzítés: a helyi étel adatai, az ismeretlen tételből közös AI-étel lesz', async () => {
+    const cap: Captured[] = [];
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => meal),
+    );
+    // „Rántott csirkemell” már megvan helyben (ellenőrzött, 100 g = 250 kcal)
+    const local = (
+      await c.send('POST', '/api/foods', {
+        name: 'rántott csirkemell',
+        kcal: 250,
+        protein: 20,
+        carbs: 10,
+        sugar: 1,
+        fat: 14,
+        satFat: 3,
+        fiber: 0.5,
+        salt: 1,
+        units: [],
+      })
+    ).json().food;
+    const r = await c.send('POST', '/api/ai/text', { text: 'rántott csirkemell hasábburgonyával' });
+    expect(r.statusCode, r.body).toBe(200);
+    const [a, b] = r.json().analysis.items;
+    expect(a).toMatchObject({
+      origin: 'local',
+      grams: 180,
+      kcal: 450,
+      food: { id: local.id, verified: true },
+    });
+    expect(b.origin).toBe('generated');
+    expect(b.food).toMatchObject({ name: 'Hasábburgonya', source: 'ai', verified: false });
+    const gen = (await c.get(`/api/foods/${b.food.id}`)).json().food;
+    expect(gen).toMatchObject({ kcal: 600, source: 'ai', shared: true });
+    // legközelebb kereshető
+    expect((await c.get('/api/foods/search?q=hasabburgonya&external=0')).json().items[0].id).toBe(b.food.id);
+    const req = cap[0]!;
+    expect((req.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
+      'meal_analysis',
+    );
+  });
+
+  it('név alapú AI-étel: helyi találatnál nincs AI-hívás, újnál mentjük', async () => {
+    const cap: Captured[] = [];
+    const banana = {
+      isFood: true,
+      name: 'Banán',
+      basis: 'g',
+      kcal: 89,
+      protein: 1.1,
+      carbs: 22.8,
+      sugar: 12.2,
+      fat: 0.3,
+      satFat: 0.1,
+      fiber: 2.6,
+      salt: 0,
+      servingSize: 120,
+      servingLabel: '1 közepes banán',
+      pieceGrams: 120,
+      confidence: 0.9,
+    };
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => banana),
+    );
+    const r1 = (await c.send('POST', '/api/foods/generate', { name: 'banán' })).json();
+    expect(r1).toMatchObject({ existing: false, food: { name: 'Banán', source: 'ai', kcal: 89 } });
+    expect(r1.food.units).toEqual([{ unit: 'db', label: null, grams: 120 }]);
+    expect((cap[0]!.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
+      'generic_food',
+    );
+    const r2 = (await c.send('POST', '/api/foods/generate', { name: 'BANAN' })).json();
+    expect(r2).toMatchObject({ existing: true, food: { id: r1.food.id } });
+    expect(cap).toHaveLength(1);
+    const list = (await c.get('/api/admin/foods?scope=ai')).json();
+    expect(list.items.map((i: { name: string }) => i.name)).toEqual(['Banán']);
   });
 
   it('érvénytelen AI-válasz → érthető hiba', async () => {
@@ -348,10 +441,8 @@ describe('Groq-specifikumok', () => {
       });
     }) as typeof fetch;
     const c = await setup(undefined, f);
-    const r = await c.send('POST', '/api/ai/photo', {
-      image: `data:image/jpeg;base64,${jpegWithExif().toString('base64')}`,
-    });
-    expect(r.statusCode).toBe(200);
+    const r = await c.send('POST', '/api/ai/text', { text: 'rántott csirke' });
+    expect(r.statusCode, r.body).toBe(200);
     expect(cap).toHaveLength(2);
     expect((cap[1]!.body!.response_format as { type: string }).type).toBe('json_object');
     const sys = String((cap[1]!.body!.messages as { content: string }[])[0]!.content);

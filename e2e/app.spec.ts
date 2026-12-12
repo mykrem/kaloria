@@ -119,8 +119,8 @@ test('kézi felvitel, majd keresés ékezet nélkül', async () => {
   // üres keresőnél a top ételek és az adatbázisba felvétel
   await page.getByRole('searchbox').fill('');
   await expect(page.getByRole('tab', { name: 'Top ételeim' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('link', { name: 'Begépelés' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Címke beolvasása' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Új étel hozzáadása' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Címke beolvasása' })).toHaveCount(0);
 });
 
 test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () => {
@@ -130,7 +130,7 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
     route.fulfill({
       json: {
         food: (offFood = {
-          id: '00000000-0000-4000-8000-000000000001',
+          id: 'ext-off-4006381333931',
           name: 'Teszt müzli',
           brand: 'Próba Kft.',
           barcode: '4006381333931',
@@ -161,7 +161,7 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
     }),
   );
   // a /api/foods/:id kérést a service worker küldi (gyorsítótáras útvonal) → kontextus szintű mock
-  await s.context.route('**/api/foods/00000000-0000-4000-8000-000000000001', (route) =>
+  await s.context.route('**/api/foods/ext-off-4006381333931', (route) =>
     route.fulfill({ json: { food: offFood } }),
   );
   await page.goto('/kereses');
@@ -188,7 +188,7 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
   await expect(page.getByLabel('Név')).toHaveValue('Teszt müzli');
   await expect(page.getByLabel('Energia')).toHaveValue('380');
   await page
-    .getByTestId('verify-label-input')
+    .getByTestId('label-scan-input')
     .setInputFiles({ name: 'cimke.png', mimeType: 'image/png', buffer: testPng() });
   // a címke tápértékei felülírják a külsőt, a név marad
   await expect(page.getByLabel('Energia')).toHaveValue('412');
@@ -200,7 +200,7 @@ test('vonalkód (mockolt Open Food Facts válasz) kézi bevitellel', async () =>
   await expect(verified.getByText('Ellenőrzött', { exact: true })).toBeVisible();
   await expect(verified.getByText('Nem ellenőrzött tápérték')).toBeHidden();
   await page.unroute('**/api/foods/barcode/**');
-  await s.context.unroute('**/api/foods/00000000-0000-4000-8000-000000000001');
+  await s.context.unroute('**/api/foods/ext-off-4006381333931');
 });
 
 test('célok: javaslat számítása és mentése', async () => {
@@ -318,42 +318,60 @@ function testPng(w = 64, h = 48) {
   ]);
 }
 
-test('ételfotó elemzése (mock Groq), szerkesztés, naplóba vétel', async () => {
+test('szöveges AI-rögzítés (mock Groq): új AI-ételek, naplóba vétel; név alapú AI-étel', async () => {
   const { page } = s;
   await page.goto('/');
   await nav().getByRole('button', { name: 'Étel rögzítése AI-jal' }).click();
   await expect(page.getByRole('heading', { name: 'AI-rögzítés' })).toBeVisible();
   await expect(page.getByText(/Ma még \d+ elemzés/)).toBeVisible();
-  await page
-    .getByTestId('camera-input')
-    .setInputFiles({ name: 'etel.png', mimeType: 'image/png', buffer: testPng() });
+  // fotó- és címkemód nincs, csak a szöveges
+  await expect(page.getByTestId('camera-input')).toHaveCount(0);
+  await page.getByLabel('Mit ettél?').fill('rántott csirkemell burgonyapürével');
+  await page.getByRole('button', { name: 'Elemzés', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Megnevezés' }).first()).toHaveValue('Rántott csirkemell');
   await expect(page.getByText('A szósz mennyisége becsült.')).toBeVisible();
+  await expect(page.getByText('Új AI-étel').first()).toBeVisible();
   // a püré mennyiségét felére csökkentjük → arányos tápérték
   await page.getByLabel('Burgonyapüré tömege grammban').fill('100');
   await expect(page.getByText('Becslés · 535 kcal')).toBeVisible();
-  await snap(page, '08-ai-foto');
+  await snap(page, '08-ai-szoveg');
   await page.getByRole('button', { name: 'Hozzáadás a naplóhoz' }).click();
   await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Burgonyapüré.*105/ })).toBeVisible();
+
+  // az új AI-étel legközelebb kereshető; a név alapú generálás is ide ment
+  await page.goto('/kereses?q=burgonyapure');
+  await expect(page.getByRole('button', { name: /^Burgonyapüré/ }).first()).toBeVisible();
+  await page.goto('/kereses?q=Banán');
+  await page.getByRole('button', { name: 'AI-étel: „Banán”' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Banán' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByText('89')).toBeVisible();
 });
 
-test('címke leolvasása (mock Groq) → előtöltött űrlap → mentés → hozzáadás', async () => {
+test('új étel: tápérték képről, vonalkód kamerával gomb → mentés → hozzáadás', async () => {
   const { page } = s;
-  await page.goto('/rogzites?mod=label');
+  await page.goto('/elelmiszer/uj');
+  await expect(page.getByRole('button', { name: 'Vonalkód beolvasása kamerával' })).toBeVisible();
+  await expect(page.getByText('Hozzáadás a közös adatbázishoz')).toHaveCount(0);
   await page
-    .getByTestId('gallery-input')
+    .getByTestId('label-scan-input')
     .setInputFiles({ name: 'cimke.png', mimeType: 'image/png', buffer: testPng() });
   await expect(page.getByLabel('Név')).toHaveValue('Zabfalat kakaós');
   await expect(page.getByLabel('Energia')).toHaveValue('412');
+  await expect(page.getByRole('textbox', { name: 'Vonalkód' })).toHaveValue('5998817311110');
   await snap(page, '09-cimke');
   await page.getByRole('button', { name: 'Mentés az adatbázisba' }).click();
   const dlg = page.getByRole('dialog', { name: 'Zabfalat kakaós' });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByText('Címke')).toBeVisible();
+  await expect(dlg.getByText('Ellenőrzött', { exact: true })).toBeVisible();
   await dlg.getByRole('button', { name: /Hozzáadás a naplóhoz/ }).click();
-  await expect(page.getByRole('button', { name: /Zabfalat kakaós/ })).toBeVisible();
+  // a keresőoldalon maradunk, visszavonható értesítéssel
+  await expect(page.getByText(/Zabfalat kakaós hozzáadva/)).toBeVisible();
+  // újra beolvasva (a keresőbe írva) a vonalkód a mentett tételt adja
+  await page.goto('/kereses?q=5998817311110');
+  await expect(page.getByRole('button', { name: /^Zabfalat kakaós/ }).first()).toBeVisible();
 });
 
 test('PWA: manifest, service worker, offline újraindítás gyorsítótárból', async () => {

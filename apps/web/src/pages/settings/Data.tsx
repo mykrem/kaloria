@@ -68,7 +68,7 @@ export function DataPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Adataim" subtitle="Export, import és a fiók törlése" />
+      <PageHeader back="/profil" title="Adataim" subtitle="Export, import és a fiók törlése" />
 
       <Section title="Export">
         <Card className="space-y-2">
