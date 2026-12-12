@@ -5,6 +5,14 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.2.1] – 2026-12-12
+
+### Javítva
+
+- Az admin felületről indított frissítés néha azonnal leállt (255-ös kód): az image-név kiolvasása
+  `| head -n1` miatt véletlenszerűen hibát adott. Emellett a frissítő, a telepítő és az eltávolító szkript
+  a PostgreSQL image-ét vette az app image-ének – ez a visszaállást és az image törlését rontotta el.
+
 ## [2.2.0] – 2026-12-12
 
 ### Új

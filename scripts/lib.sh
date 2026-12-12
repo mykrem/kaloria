@@ -80,6 +80,14 @@ compose() {
   (cd "$KALORIA_DIR" && $SUDO docker compose "$@")
 }
 
+# Az app (nem a db) image-e a compose-fájlból. A teljes kimenetet előbb beolvassuk: a `| head -n1` lezárná
+# a csövet, mielőtt a docker végez az írással, és pipefail mellett ez véletlenszerű, 255-ös hibát adott.
+app_image() {
+  local all
+  all="$(compose config --images)" || return 1
+  grep -m1 -E '/kaloria(:|@|$)' <<<"$all" || printf '%s\n' "${all%%$'\n'*}"
+}
+
 health_url() {
   printf '%s' "${KALORIA_HEALTH_URL:-http://127.0.0.1:$(env_get APP_PORT || true)/api/health}"
 }

@@ -193,7 +193,7 @@ $SUDO chown root:root "$ENV_FILE" 2>/dev/null || true
 title "4/6 Indítás"
 info "Image letöltése (ghcr.io/$REPO)…"
 if ! compose pull --quiet; then
-  img="$(compose config --images | head -n1)"
+  img="$(app_image)"
   $SUDO docker image inspect "$img" >/dev/null 2>&1 || die "Az image nem tölthető le: $img"
   warn "Letöltés sikertelen – a helyben meglévő image-t használom ($img)."
 fi

@@ -101,7 +101,7 @@ if [ -n "$TAG" ] && [ "$FROM_REQUEST" = 0 ]; then new_tag="$TAG"; fi
 BK_DIR="$(mktemp -d)"
 $SUDO cp -p "$KALORIA_DIR/docker-compose.yml" "$ENV_FILE" "$BK_DIR/"
 $SUDO cp -rp "$KALORIA_DIR/scripts" "$BK_DIR/scripts"
-image_old="$(compose config --images | head -n1)"
+image_old="$(app_image)"
 old_id="$($SUDO docker inspect --format '{{.Image}}' kaloria 2>/dev/null || true)"
 
 info "Mentés a frissítés előtt…"
@@ -140,7 +140,7 @@ if [ "$new_tag" != "$cur_tag" ]; then
   if grep -q '^IMAGE_TAG=' "$ENV_FILE"; then $SUDO sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$new_tag/" "$ENV_FILE"
   else printf 'IMAGE_TAG=%s\n' "$new_tag" | $SUDO tee -a "$ENV_FILE" >/dev/null; fi
 fi
-image="$(compose config --images | head -n1)"
+image="$(app_image)"
 
 info "Új image letöltése ($image)…"
 write_status running "Új image letöltése…"

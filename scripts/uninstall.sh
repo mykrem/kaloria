@@ -47,7 +47,7 @@ if [ -n "$DOMAIN" ] && cf_find_config >/dev/null 2>&1; then
   fi
 fi
 
-image="$(compose config --images 2>/dev/null | head -n1 || true)"
+image="$(app_image 2>/dev/null || true)"
 [ -n "$image" ] && $SUDO docker image rm "$image" >/dev/null 2>&1 && ok "Image törölve" || true
 
 if [ "$PURGE" = 1 ]; then
