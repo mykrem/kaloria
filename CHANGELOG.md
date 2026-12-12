@@ -5,6 +5,13 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.2.2] – 2026-12-12
+
+### Javítva
+
+- A Frissítés oldalon a lenyitott napló kicsit túllógott, ezért az egész oldal görgethetővé vált; most
+  pontosan kitölti a szabad helyet.
+
 ## [2.2.1] – 2026-12-12
 
 ### Javítva

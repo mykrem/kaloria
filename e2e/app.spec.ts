@@ -422,6 +422,18 @@ test('admin: mentés készítése; adatexport', async () => {
   await page.getByRole('link', { name: /Frissítés/ }).click();
   await expect(page.getByTestId('update-card')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ellenőrzés most' })).toBeVisible();
+  // a lenyitott napló kitölti a szabad helyet, de az oldal nem lesz tőle görgethető
+  await page.getByRole('button', { name: 'Napló' }).click();
+  const log = page.getByTestId('update-log');
+  await expect(log).toBeVisible();
+  await page.waitForTimeout(300);
+  const m = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollHeight - window.innerHeight,
+    h: document.querySelector('[data-testid="update-log"]')!.getBoundingClientRect().height,
+  }));
+  expect(m.overflow).toBeLessThanOrEqual(0);
+  expect(m.h).toBeGreaterThan(200);
+  await snap(page, '12-frissites-naplo');
   await page.getByRole('button', { name: 'Vissza' }).click();
 
   await page.getByRole('link', { name: /Felhasználók/ }).click();

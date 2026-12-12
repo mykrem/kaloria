@@ -1,5 +1,5 @@
 // E2E szerver: friss, ideiglenes adatbázissal indítja a buildelt alkalmazást.
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -126,6 +126,12 @@ process.env.GROQ_BASE_URL = `http://127.0.0.1:${mock.address().port}/openai/v1`;
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'kaloria-e2e-'));
 process.env.UPDATE_DIR = join(process.env.DATA_DIR, 'control');
 process.env.BACKUP_DIR = join(process.env.DATA_DIR, 'backups');
+// a frissítés oldal naplójához: egy korábbi futás naplója
+mkdirSync(process.env.UPDATE_DIR, { recursive: true });
+writeFileSync(
+  join(process.env.UPDATE_DIR, 'update.log'),
+  Array.from({ length: 80 }, (_, i) => `› ${i + 1}. lépés – frissítési napló sora`).join('\n') + '\n',
+);
 process.env.MIGRATIONS_DIR = 'apps/server/drizzle';
 const child = spawn(process.execPath, ['apps/server/dist/server.js'], { stdio: 'inherit', env: process.env });
 const stop = () => {

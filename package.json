@@ -1,6 +1,6 @@
 {
   "name": "kaloria",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "description": "Self-hosted étel-analizátor és kalóriakövető PWA (Raspberry Pi, Docker, Grok, passkey)",
   "license": "MIT",

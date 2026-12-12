@@ -226,15 +226,20 @@ function UpdateLog({ lines }: { lines: string[] }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const MIN = 240;
     const fit = () => {
-      const nav = document.querySelector('nav[aria-label="Fő navigáció"]');
-      const bottom = nav ? nav.getBoundingClientRect().top : window.innerHeight;
-      const free = Math.floor(bottom - el.getBoundingClientRect().top - 16);
-      el.style.height = `${Math.max(240, free)}px`;
-      return free;
+      // először a látható terület aljáig nyújtjuk, aztán levonjuk, amennyivel az oldal így túlnyúlik
+      // (a kártya és az oldal alsó belső margója, az alsó menüsor helye)
+      const scroller = document.scrollingElement ?? document.documentElement;
+      const top = el.getBoundingClientRect().top + scroller.scrollTop;
+      el.style.height = `${Math.max(MIN, Math.floor(window.innerHeight - top))}px`;
+      const over = scroller.scrollHeight - window.innerHeight;
+      const h = Math.max(MIN, Math.floor(el.offsetHeight - Math.max(0, over)));
+      el.style.height = `${h}px`;
+      return h > MIN;
     };
     // kevés hely: legalább 240 px, és odagörgetünk
-    if (fit() < 240) el.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    if (!fit()) el.scrollIntoView({ block: 'end', behavior: 'smooth' });
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, []);
