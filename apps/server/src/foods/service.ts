@@ -1,7 +1,15 @@
 import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { FoodDto, FoodImportItem, FoodInput, SearchResult, FoodSource } from '@kaloria/shared';
 import type { Db } from '../db/index.js';
-import { favorites, foods, foodUnits, logEntries, recipeItems } from '../db/schema.js';
+import {
+  favorites,
+  foodReports,
+  foods,
+  foodUnits,
+  logEntries,
+  mealTemplateItems,
+  recipeItems,
+} from '../db/schema.js';
 import type { OpenFoodFacts } from './off.js';
 import type { Usda } from './usda.js';
 import type { ExternalFood } from './types.js';
@@ -116,6 +124,7 @@ export class FoodService {
           .where(and(eq(favorites.userId, userId), inArray(favorites.foodId, ids)))
       ).map((f) => f.id),
     );
+    const usual = await this.usualPortions(ids, userId);
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -145,7 +154,35 @@ export class FoodService {
       shared: r.shared,
       verified: r.verified,
       favorite: favs.has(r.id),
+      usual: usual.get(r.id) ?? null,
     }));
+  }
+
+  /** A felhasználó megszokott adagja ételenként: a leggyakoribb mennyiség+egység (egyenlőségnél a legutóbbi). */
+  async usualPortions(ids: string[], userId: string) {
+    const out = new Map<string, { amount: number; unit: string }>();
+    const local = ids.filter((id) => !isExternalId(id));
+    if (local.length === 0) return out;
+    const rows = await this.d.db
+      .select({
+        foodId: logEntries.foodId,
+        amount: logEntries.amount,
+        unit: logEntries.unit,
+        uses: sql<number>`count(*)`.mapWith(Number),
+        last: sql<number>`extract(epoch from max(${logEntries.createdAt}))`.mapWith(Number),
+      })
+      .from(logEntries)
+      .where(
+        and(eq(logEntries.userId, userId), inArray(logEntries.foodId, local), isNull(logEntries.deletedAt)),
+      )
+      .groupBy(logEntries.foodId, logEntries.amount, logEntries.unit);
+    const best = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const b = best.get(r.foodId!);
+      if (!b || r.uses > b.uses || (r.uses === b.uses && r.last > b.last)) best.set(r.foodId!, r);
+    }
+    for (const [id, r] of best) out.set(id, { amount: r.amount, unit: r.unit });
+    return out;
   }
 
   async get(id: string, userId: string, admin = false): Promise<FoodDto | null> {
@@ -439,6 +476,11 @@ export class FoodService {
           .returning({ id: logEntries.id })
       ).length;
       await tx.update(recipeItems).set({ foodId: targetId }).where(inArray(recipeItems.foodId, ids));
+      await tx
+        .update(mealTemplateItems)
+        .set({ foodId: targetId })
+        .where(inArray(mealTemplateItems.foodId, ids));
+      await tx.update(foodReports).set({ foodId: targetId }).where(inArray(foodReports.foodId, ids));
       const favs = await tx.select().from(favorites).where(inArray(favorites.foodId, ids));
       for (const f of favs)
         await tx

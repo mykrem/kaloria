@@ -10,6 +10,8 @@ import {
   foods,
   goals,
   logEntries,
+  mealTemplateItems,
+  mealTemplates,
   mealTypes,
   profiles,
   recipeItems,
@@ -60,6 +62,8 @@ const ExportSchema = z.object({
   entries: z.array(z.record(z.string(), z.unknown())).max(500_000).default([]),
   water: z.array(z.record(z.string(), z.unknown())).max(200_000).default([]),
   body: z.array(z.record(z.string(), z.unknown())).max(50_000).default([]),
+  templates: z.array(z.record(z.string(), z.unknown())).max(2000).default([]),
+  templateItems: z.array(z.record(z.string(), z.unknown())).max(50_000).default([]),
 });
 
 const csvCell = (v: unknown) => {
@@ -140,6 +144,7 @@ export async function accountRoutes(app: FastifyInstance) {
 
       const ownFoods = await db.select().from(foods).where(eq(foods.ownerId, uid));
       const ownRecipes = await db.select().from(recipes).where(eq(recipes.userId, uid));
+      const ownTemplates = await db.select().from(mealTemplates).where(eq(mealTemplates.userId, uid));
       const data = {
         app: 'kaloria',
         version: 1,
@@ -189,6 +194,20 @@ export async function accountRoutes(app: FastifyInstance) {
         body: (await db.select().from(bodyMetrics).where(eq(bodyMetrics.userId, uid))).map(
           toJson(bodyMetrics),
         ),
+        templates: ownTemplates.map(toJson(mealTemplates)),
+        templateItems: ownTemplates.length
+          ? (
+              await db
+                .select()
+                .from(mealTemplateItems)
+                .where(
+                  inArray(
+                    mealTemplateItems.templateId,
+                    ownTemplates.map((t) => t.id),
+                  ),
+                )
+            ).map(toJson(mealTemplateItems))
+          : [],
       };
       return reply
         .header('content-disposition', `attachment; filename="kaloria-export-${day}.json"`)
@@ -245,6 +264,20 @@ export async function accountRoutes(app: FastifyInstance) {
         await ins(tx, 'entries', logEntries, d.entries, (r) => ({ ...r, userId: uid }));
         await ins(tx, 'water', waterLogs, d.water, (r) => ({ ...r, userId: uid }));
         await ins(tx, 'body', bodyMetrics, d.body, (r) => ({ ...r, userId: uid }));
+        await ins(tx, 'templates', mealTemplates, d.templates, (r) => ({ ...r, userId: uid }));
+        // csak a saját (most beimportált vagy meglévő) menükhöz
+        const mine = new Set(
+          (
+            await tx.select({ id: mealTemplates.id }).from(mealTemplates).where(eq(mealTemplates.userId, uid))
+          ).map((t) => t.id),
+        );
+        await ins(
+          tx,
+          'templateItems',
+          mealTemplateItems,
+          d.templateItems.filter((r) => mine.has(String(r.templateId))),
+          (r) => r,
+        );
       });
       req.log.info({ counts }, 'adatimport');
       return { imported: counts };

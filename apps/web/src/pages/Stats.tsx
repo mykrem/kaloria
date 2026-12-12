@@ -12,8 +12,17 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Sparkles, Table2 } from 'lucide-react';
-import { addDays, dateRange, macroSplit, parseISODate, todayISO, type WeeklySummary } from '@kaloria/shared';
+import { Flame, Sparkles, Table2 } from 'lucide-react';
+import {
+  addDays,
+  dateRange,
+  macroSplit,
+  movingAverage,
+  parseISODate,
+  todayISO,
+  type TdeeEstimate,
+  type WeeklySummary,
+} from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { date as fmtDate, num } from '../lib/format';
 import { Alert, Button, Card, PageHeader, Section, Skeleton } from '../components/ui';
@@ -28,6 +37,7 @@ interface DayStat {
   fiber: number;
   sugar: number;
   salt: number;
+  satFat: number;
   entries: number;
 }
 interface StatsDto {
@@ -41,11 +51,15 @@ interface StatsDto {
     protein: number;
     carbs: number;
     fat: number;
+    fiber: number | null;
+    sugar: number | null;
+    salt: number | null;
     waterMl: number | null;
   }[];
   weights: { date: string; weightKg: number }[];
   topFoods: { name: string; kcal: number; count: number }[];
   byMeal: { name: string; kcal: number }[];
+  tdee: TdeeEstimate | null;
 }
 
 const PERIODS = [
@@ -97,6 +111,23 @@ export default function StatsPage() {
   const avgKcal = avg('kcal');
   const split = macroSplit({ protein: avg('protein'), carbs: avg('carbs'), fat: avg('fat') });
   const waterAvg = d?.water.length ? d.water.reduce((s, w) => s + w.ml, 0) / d.water.length : 0;
+  // eltérés a naponta érvényes céltól (csak a naplózott, céllal rendelkező napokon)
+  const devDays = logged
+    .map((x) => ({ x, g: goalFor(x.date) }))
+    .filter((v): v is { x: DayStat; g: NonNullable<ReturnType<typeof goalFor>> } => Boolean(v.g));
+  const avgDev = devDays.length
+    ? devDays.reduce((s, v) => s + (v.x.kcal - v.g.kcal), 0) / devDays.length
+    : null;
+  const weightSeries = useMemo(
+    () =>
+      movingAverage((d?.weights ?? []).map((w) => ({ date: w.date, value: w.weightKg }))).map((p) => ({
+        date: p.date,
+        weightKg: p.value,
+        trend: p.trend,
+      })),
+    [d],
+  );
+  const mealTotal = (d?.byMeal ?? []).reduce((s, m) => s + m.kcal, 0);
   const daysInGoal = logged.filter((x) => {
     const g = goalFor(x.date);
     return g && x.kcal <= g.kcal * 1.05 && x.kcal >= g.kcal * 0.8;
@@ -154,8 +185,15 @@ export default function StatsPage() {
             <Tile
               label="Átlagos víz"
               value={`${num(waterAvg / 1000, 1)} l`}
-              sub={`rost: ${num(avg('fiber'))} g/nap`}
+              sub={goalNow?.waterMl ? `cél: ${num(goalNow.waterMl / 1000, 1)} l` : 'a vizes napokon'}
             />
+            {avgDev !== null && (
+              <Tile
+                label="Átlagos eltérés a céltól"
+                value={`${avgDev > 0 ? '+' : avgDev < 0 ? '−' : ''}${num(Math.abs(avgDev))} kcal`}
+                sub={`naponta · ${avgDev > 0 ? 'többlet' : avgDev < 0 ? 'hiány' : 'pont a célon'}`}
+              />
+            )}
           </div>
 
           <Card className="space-y-3">
@@ -179,6 +217,7 @@ export default function StatsPage() {
                       <th className="py-1 text-right font-medium">Fehérje (g)</th>
                       <th className="py-1 text-right font-medium">Szénhidrát (g)</th>
                       <th className="py-1 text-right font-medium">Zsír (g)</th>
+                      <th className="py-1 text-right font-medium">Eltérés (kcal)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line tabular-nums">
@@ -189,6 +228,14 @@ export default function StatsPage() {
                         <td className="py-1.5 text-right">{num(x.protein)}</td>
                         <td className="py-1.5 text-right">{num(x.carbs)}</td>
                         <td className="py-1.5 text-right">{num(x.fat)}</td>
+                        <td className="py-1.5 text-right">
+                          {(() => {
+                            const g = goalFor(x.date);
+                            if (!g) return '–';
+                            const v = x.kcal - g.kcal;
+                            return `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v))}`;
+                          })()}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -250,6 +297,8 @@ export default function StatsPage() {
             )}
           </Card>
 
+          <TdeeCard tdee={d.tdee} goalKcal={goalNow?.kcal ?? null} />
+
           {logged.length > 0 && (
             <Card className="space-y-3">
               <h2 className="font-semibold">Makrók energiaaránya (átlag)</h2>
@@ -280,12 +329,111 @@ export default function StatsPage() {
             </Card>
           )}
 
+          {logged.length > 0 && (
+            <Card className="space-y-3" data-testid="micro-stats">
+              <h2 className="font-semibold">Mikrotápanyagok (napi átlag)</h2>
+              <ul className="space-y-2.5 text-sm">
+                {(
+                  [
+                    ['Rost', avg('fiber'), goalNow?.fiber ?? null, 'g', 'min'],
+                    ['Cukor', avg('sugar'), goalNow?.sugar ?? null, 'g', 'max'],
+                    ['Telített zsír', avg('satFat'), null, 'g', 'max'],
+                    ['Só', avg('salt'), goalNow?.salt ?? null, 'g', 'max'],
+                  ] as const
+                ).map(([label, v, g, unit, kind]) => {
+                  const pct = g ? Math.min((v / g) * 100, 100) : 0;
+                  const over = g ? (kind === 'max' ? v > g : v < g) : false;
+                  return (
+                    <li key={label} className="space-y-1">
+                      <div className="flex justify-between gap-2">
+                        <span className="font-medium">{label}</span>
+                        <span className="tabular-nums">
+                          {num(v, unit === 'g' && label === 'Só' ? 1 : 0)} {unit}
+                          {g ? (
+                            <span className="text-muted">
+                              {' '}
+                              / {kind === 'max' ? 'max. ' : ''}
+                              {num(g)} {unit}
+                            </span>
+                          ) : null}
+                          {over && (
+                            <span className="ml-1.5 text-xs text-amber-700 dark:text-amber-300">
+                              {kind === 'max' ? '↑ a határ felett' : '↓ kevés'}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {g ? (
+                        <div
+                          className="h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
+                          aria-hidden
+                        >
+                          <div
+                            className="h-full rounded-full bg-[var(--color-chart)]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-xs text-muted">
+                Csak azokból az ételekből számol, amelyeknél az adat megvan – a valós érték lehet magasabb.
+              </p>
+            </Card>
+          )}
+
+          {mealTotal > 0 && (
+            <Card className="space-y-3">
+              <h2 className="font-semibold">Energia étkezésenként</h2>
+              <ul className="space-y-2 text-sm">
+                {d.byMeal
+                  .filter((m) => m.kcal > 0)
+                  .map((m) => {
+                    const pct = (m.kcal / mealTotal) * 100;
+                    return (
+                      <li key={m.name} className="grid grid-cols-[6rem_1fr_auto] items-center gap-3">
+                        <span className="truncate">{m.name}</span>
+                        <div
+                          className="h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
+                          aria-hidden
+                        >
+                          <div
+                            className="h-full rounded-full bg-[var(--color-chart)]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="w-24 text-right tabular-nums">
+                          {num(pct)}%{' '}
+                          <span className="text-muted">
+                            · {num(m.kcal / Math.max(logged.length, 1))} kcal
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+              </ul>
+              <p className="text-xs text-muted">Arány a teljes bevitelből, és átlag naplózott naponként.</p>
+            </Card>
+          )}
+
           {d.weights.length > 1 && (
             <Card className="space-y-2">
-              <h2 className="font-semibold">Testsúly (kg)</h2>
-              <div className="h-40" role="img" aria-label="Testsúly alakulása">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="font-semibold">Testsúly (kg)</h2>
+                <p className="flex items-center gap-3 text-xs text-muted">
+                  <span className="flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-[var(--color-muted)]" aria-hidden /> mérés
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="h-0.5 w-3 rounded bg-[var(--color-chart)]" aria-hidden /> 7 mérés átlaga
+                  </span>
+                </p>
+              </div>
+              <div className="h-40" role="img" aria-label="Testsúly alakulása, mérések és mozgóátlag">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={d.weights} margin={{ top: 8, right: 8, bottom: 0, left: -6 }}>
+                  <LineChart data={weightSeries} margin={{ top: 8, right: 8, bottom: 0, left: -6 }}>
                     <CartesianGrid vertical={false} stroke="var(--color-line)" />
                     <XAxis
                       dataKey="date"
@@ -306,14 +454,22 @@ export default function StatsPage() {
                     <Tooltip
                       contentStyle={tooltipStyle}
                       labelFormatter={(l) => fmtDate(parseISODate(String(l)))}
-                      formatter={(v) => [`${num(Number(v), 1)} kg`, 'Testsúly']}
+                      formatter={(v, n) => [`${num(Number(v), 1)} kg`, n === 'trend' ? 'Átlag' : 'Mérés']}
                     />
                     <Line
                       type="monotone"
                       dataKey="weightKg"
+                      stroke="none"
+                      isAnimationActive={false}
+                      dot={{ r: 4, strokeWidth: 2, fill: 'var(--color-muted)', stroke: 'var(--color-card)' }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="trend"
                       stroke="var(--color-chart)"
                       strokeWidth={2}
-                      dot={{ r: 4, strokeWidth: 2, stroke: 'var(--color-card)' }}
+                      dot={false}
+                      isAnimationActive={false}
                     />
                   </LineChart>
                 </ResponsiveContainer>
@@ -347,6 +503,42 @@ export default function StatsPage() {
         </>
       )}
     </div>
+  );
+}
+
+/** Adaptív TDEE: a naplózott bevitel és a testsúly-trend alapján. */
+function TdeeCard({ tdee, goalKcal }: { tdee: TdeeEstimate | null; goalKcal: number | null }) {
+  if (!tdee)
+    return (
+      <Card className="flex items-start gap-3 text-sm" data-testid="tdee-card">
+        <Flame className="mt-0.5 h-5 w-5 shrink-0 text-muted" aria-hidden />
+        <p className="text-muted">
+          <span className="block font-medium text-ink">Tényleges energiaszükséglet</span>
+          Ha legalább 2 hétig naplózol, és közben 3–4 alkalommal megméred a testsúlyod, kiszámolom, mennyi a
+          valós fenntartó kalóriád.
+        </p>
+      </Card>
+    );
+  const sign = tdee.weeklyChange > 0 ? '+' : tdee.weeklyChange < 0 ? '−' : '';
+  return (
+    <Card className="space-y-2" data-testid="tdee-card">
+      <div className="flex items-center gap-2">
+        <Flame className="h-5 w-5 text-brand-700 dark:text-brand-300" aria-hidden />
+        <h2 className="font-semibold">Tényleges energiaszükséglet</h2>
+      </div>
+      <p className="text-2xl font-semibold tabular-nums tracking-tight">{num(tdee.tdee)} kcal/nap</p>
+      <p className="text-sm text-muted">
+        Átlagos bevitel {num(tdee.intake)} kcal, a testsúly-trend {sign}
+        {num(Math.abs(tdee.weeklyChange), 2)} kg/hét ({tdee.loggedDays} naplózott nap, {tdee.weighIns} mérés
+        az utolsó {tdee.days} napban).
+        {goalKcal
+          ? ` A célod ${num(goalKcal)} kcal – ez ${goalKcal < tdee.tdee ? `${num(tdee.tdee - goalKcal)} kcal napi hiány` : goalKcal > tdee.tdee ? `${num(goalKcal - tdee.tdee)} kcal napi többlet` : 'pont a fenntartó szint'}.`
+          : ''}
+      </p>
+      <p className="text-xs text-muted">
+        Becslés: ha nem naplózol mindent, a valós szükséglet alacsonyabbnak tűnik. Nem orvosi tanács.
+      </p>
+    </Card>
   );
 }
 

@@ -358,6 +358,56 @@ test('szöveges AI-rögzítés (mock Groq): becslés naplóba, adatbázisba nem;
   await expect(page.getByText('Már van ilyen étel: Banán')).toBeVisible();
 });
 
+test('menü mentése és rögzítése; AI-étel alapadagja; AI-adagbecslés; hibajelzés', async () => {
+  const { page } = s;
+  // az ebéd mentése menüként
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Műveletek: Ebéd' }).click();
+  await page.getByRole('button', { name: 'Mentés menüként' }).click();
+  const save = page.getByRole('dialog', { name: 'Mentés menüként' });
+  await save.getByLabel('A menü neve').fill('Szokásos ebéd');
+  await save.getByRole('button', { name: /Menü mentése/ }).click();
+  await expect(page.getByText(/„Szokásos ebéd” menü mentve/)).toBeVisible();
+
+  // a menü egy kattintással a vacsorához
+  await page.getByRole('button', { name: 'Hozzáadás: Vacsora' }).click();
+  await expect(page.getByTestId('template-list')).toContainText('Szokásos ebéd');
+  await snap(page, '07c-menuk');
+  await page.getByRole('button', { name: 'Menü hozzáadása: Szokásos ebéd' }).click();
+  await expect(page.getByText(/„Szokásos ebéd” hozzáadva \(\d+ tétel\) – Vacsora/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible();
+
+  // AI-étel (banán): az alapadag 1 darab, nem 1 g
+  await page.goto('/kereses?q=banan');
+  await page
+    .getByRole('button', { name: /^Banán/ })
+    .first()
+    .click();
+  const dlg = page.getByRole('dialog', { name: 'Banán' });
+  await expect(dlg.getByLabel('Mennyiség')).toHaveValue('1');
+  await expect(dlg.getByLabel('Mértékegység')).toHaveValue('db');
+
+  // AI-adagbecslés → gramm, majd mentés egyedi egységként
+  await dlg.getByText('Mennyi egy adag?').click();
+  await dlg.getByRole('button', { name: '1 szelet' }).click();
+  await expect(dlg.getByTestId('portion-result')).toContainText('2 szelet ≈ 64 g');
+  await snap(page, '07b-adagbecsles');
+  await dlg.getByRole('button', { name: /Használom/ }).click();
+  await expect(dlg.getByLabel('Mennyiség')).toHaveValue('64');
+  await expect(dlg.getByLabel('Mértékegység')).toHaveValue('g');
+  await dlg.getByRole('button', { name: 'Mentés egységként' }).click();
+  await expect(page.getByText('Mentve: 1 szelet = 32 g')).toBeVisible();
+  await expect(dlg.getByLabel('Mértékegység')).toHaveValue('szelet');
+  await expect(dlg.getByLabel('Mennyiség')).toHaveValue('2');
+
+  // hibás adat jelzése
+  await dlg.getByRole('button', { name: 'Hibás adat jelzése' }).click();
+  const rep = page.getByRole('dialog', { name: 'Hibás adat jelzése' });
+  await rep.getByRole('button', { name: 'Hibás a kalória' }).click();
+  await rep.getByRole('button', { name: 'Jelzés küldése' }).click();
+  await expect(page.getByText('Köszönjük, a jelzést az admin megkapta.')).toBeVisible();
+});
+
 test('új étel: tápérték képről, vonalkód kamerával gomb → mentés → hozzáadás', async () => {
   const { page } = s;
   await page.goto('/elelmiszer/uj');
@@ -424,6 +474,9 @@ test('statisztika és heti AI-összefoglaló (mock Groq)', async () => {
   await page.getByRole('button', { name: 'Táblázat' }).click();
   await expect(page.getByRole('cell', { name: /2026|\d{4}\. \d{2}\. \d{2}\./ }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Diagram' }).click();
+  await expect(page.getByTestId('tdee-card')).toContainText('Tényleges energiaszükséglet');
+  await expect(page.getByTestId('micro-stats')).toContainText('Rost');
+  await expect(page.getByText('Energia étkezésenként')).toBeVisible();
   await snap(page, '10-statisztika');
 });
 
@@ -468,6 +521,16 @@ test('admin: mentés készítése; adatexport', async () => {
     'true',
   );
   await expect(page.getByRole('button', { name: 'Túrós csusza törlése' })).toBeVisible();
+  // a felhasználói hibajelzés megérkezett
+  await expect(page.getByTestId('reports-card')).toContainText('1 nyitott jelzés');
+  await page
+    .getByTestId('reports-card')
+    .getByRole('button', { name: /Hibajelzések/ })
+    .click();
+  await expect(page.getByTestId('reports-card')).toContainText('Hibás a kalória');
+  await page.getByTestId('reports-card').getByRole('button', { name: 'Javítva' }).click();
+  await expect(page.getByTestId('reports-card')).toContainText('Nincs nyitott jelzés.');
+  await expect(page.getByTestId('duplicates-card')).toBeVisible();
   const exp = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export (JSON)' }).click();
   expect((await exp).suggestedFilename()).toMatch(/^kaloria-etelek-.*\.json$/);

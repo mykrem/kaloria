@@ -18,6 +18,7 @@ import { num } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { Alert, Badge, Button, Card, PageHeader, Sheet, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
+import { DuplicatesCard, ReportsCard } from './AdminFoodsExtras';
 
 interface AdminFood {
   id: string;
@@ -242,6 +243,9 @@ export function AdminFoodsPage() {
         Az export a jelenlegi fül és keresés összes tételét menti. Importnál a meglévő azonosítójú tételek
         frissülnek, a többi új tételként kerül be.
       </p>
+
+      <ReportsCard />
+      <DuplicatesCard onMerged={refresh} />
 
       {scope === 'ai' && (
         <Card className="space-y-3">

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toBaseQty } from './units.js';
 import { NutrientsSchema, type Nutrients } from './nutrition.js';
 
 export const FOOD_SOURCES = ['own', 'label', 'off', 'usda', 'ai', 'recipe'] as const;
@@ -35,6 +36,18 @@ export interface FoodDto extends Nutrients {
   /** ellenőrzött tápérték (felhasználó vitte fel vagy ellenőrizte) */
   verified: boolean;
   favorite?: boolean;
+  /** a felhasználó leggyakoribb adagja ebből az ételből (a korábbi naplóbejegyzések alapján) */
+  usual?: { amount: number; unit: string } | null;
+}
+
+/** Alapértelmezett adag: a megszokott, különben a jellemző adag / darab, végül 100 g/ml. */
+export function defaultPortion(
+  f: Pick<FoodDto, 'servingSize' | 'units' | 'basis' | 'density'> & { usual?: FoodDto['usual'] },
+): { amount: number; unit: string } {
+  if (f.usual && toBaseQty(f.usual.amount, f.usual.unit, f) !== null) return f.usual;
+  if (f.servingSize && f.servingSize >= 5) return { amount: 1, unit: 'adag' };
+  if (f.units[0]) return { amount: 1, unit: f.units[0].unit };
+  return { amount: 100, unit: f.basis };
 }
 
 export const BarcodeSchema = z
@@ -114,4 +127,25 @@ export interface SearchResult {
   items: FoodDto[];
   /** mely források futottak le, és volt-e hiba */
   sources: { source: FoodSource; count: number; error?: string }[];
+}
+
+export const FoodReportInputSchema = z.object({
+  message: z.string().trim().min(3, 'Írd le röviden, mi a hiba').max(1000),
+});
+
+export interface FoodReportDto {
+  id: string;
+  food: { id: string; name: string; brand: string | null; source: FoodSource; verified: boolean } | null;
+  user: string | null;
+  message: string;
+  status: 'open' | 'resolved' | 'rejected';
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+/** Admin: lehetséges duplikátumok egy csoportja (azonos normalizált név+márka vagy vonalkód). */
+export interface DuplicateGroup {
+  key: string;
+  reason: 'name' | 'barcode';
+  foods: (FoodDto & { uses: { entries: number; recipes: number; favorites: number } })[];
 }

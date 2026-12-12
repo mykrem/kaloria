@@ -55,14 +55,29 @@ export const GenericFoodSchema = z.object({
   satFat: nn(),
   fiber: nn(),
   salt: nn(),
-  /** jellemző adag */
+  /** egy jellemző adag tömege g-ban / ml-ben (NEM darabszám); darabos ételnél null */
   servingSize: z.number().min(0).max(10_000).nullable(),
   servingLabel: z.string().max(60).nullable(),
-  /** 1 darab tömege, ha darabos (pl. banán, tojás) */
+  /** 1 közepes darab tömege g-ban, ha darabonként szokás enni (pl. banán, tojás, alma); különben null */
   pieceGrams: z.number().min(0).max(5000).nullable(),
   confidence: z.number().min(0).max(1),
 });
 export type GenericFood = z.infer<typeof GenericFoodSchema>;
+
+/** AI-adagbecslés: egy szöveges adagleírás (pl. „1 szelet”, „egy marék”) tömege az étel bázisegységében. */
+export const PortionEstimateSchema = z.object({
+  /** a leírt adag teljes mennyisége g-ban (italnál ml-ben) */
+  quantity: z.number().min(0).max(20_000),
+  /** egy egység (pl. 1 szelet) mennyisége g-ban / ml-ben */
+  perUnit: z.number().min(0).max(10_000),
+  /** a leírásban szereplő darabszám (pl. „2 szelet” → 2) */
+  count: z.number().min(0).max(1000),
+  /** egység rövid neve kisbetűvel (pl. szelet, db, marék, evőkanál, adag) */
+  unit: z.string().max(20),
+  confidence: z.number().min(0).max(1),
+  note: z.string().max(300).nullable(),
+});
+export type PortionEstimate = z.infer<typeof PortionEstimateSchema>;
 
 /** Tápérték-címke (100 g-ra / 100 ml-re vonatkozó értékek). */
 export const LabelAnalysisSchema = z.object({

@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
+  CalendarDays,
   Copy,
   Droplets,
+  ListPlus,
   MoreHorizontal,
   Plus,
   Trash2,
@@ -21,11 +23,20 @@ import {
   type DayDto,
   type FoodDto,
   type LogEntryDto,
+  type TemplateDto,
 } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { date as fmtDate, num } from '../lib/format';
-import { dayKey, useAddWater, useDay, useDeleteEntry, useRemoveWater, useSaveEntry } from '../lib/diary';
-import { Button, Card, Sheet, Skeleton, STICKY_TOP } from '../components/ui';
+import {
+  dayKey,
+  templatesKey,
+  useAddWater,
+  useDay,
+  useDeleteEntry,
+  useRemoveWater,
+  useSaveEntry,
+} from '../lib/diary';
+import { Alert, Button, Card, Sheet, Skeleton, STICKY_TOP } from '../components/ui';
 import { CalorieRing, MacroBar } from '../components/charts';
 import { AmountPicker, MacroLine, NutrientTable, SourceBadge, useScaled } from '../components/food';
 import { useToast } from '../components/toast';
@@ -51,6 +62,16 @@ export function DiaryPage() {
   const toast = useToast();
   const [editing, setEditing] = useState<LogEntryDto | null>(null);
   const [menu, setMenu] = useState(false);
+  /** másolás egy választott napról: null = az egész nap, különben az adott étkezés */
+  const [copy, setCopy] = useState<{ mealId: string | null; title: string } | null>(null);
+  const [mealMenu, setMealMenu] = useState<{
+    id: string | null;
+    name: string;
+    entries: LogEntryDto[];
+  } | null>(null);
+  const [saveTpl, setSaveTpl] = useState<{ name: string; entries: LogEntryDto[] } | null>(null);
+  const [waterOpen, setWaterOpen] = useState(false);
+  const [waterMl, setWaterMl] = useState('');
   const addWater = useAddWater();
   const removeWater = useRemoveWater();
 
@@ -64,13 +85,21 @@ export function DiaryPage() {
   const meals = d?.meals.filter((m) => !m.archived) ?? [];
   const orphan = (d?.entries ?? []).filter((e) => !e.mealTypeId || !meals.some((m) => m.id === e.mealTypeId));
 
-  async function copyFrom(from: string) {
+  async function copyFrom(from: string, mealTypeId: string | null = null) {
     setMenu(false);
+    setMealMenu(null);
+    setCopy(null);
     try {
-      const r = await api<{ copied: number; day: DayDto }>('/log/copy', { body: { from, to: date } });
+      const r = await api<{ copied: number; day: DayDto }>('/log/copy', {
+        body: { from, to: date, mealTypeId },
+      });
       qc.setQueryData(dayKey(date), r.day);
       toast(
-        r.copied ? `${r.copied} tétel átmásolva` : 'Azon a napon nem volt bejegyzés',
+        r.copied
+          ? `${r.copied} tétel átmásolva`
+          : mealTypeId
+            ? 'Azon a napon ennél az étkezésnél nem volt bejegyzés'
+            : 'Azon a napon nem volt bejegyzés',
         r.copied ? 'success' : 'info',
       );
     } catch (e) {
@@ -195,7 +224,7 @@ export function DiaryPage() {
               />
             </div>
           ) : null}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {[250, 500].map((ml) => (
               <Button
                 key={ml}
@@ -207,6 +236,36 @@ export function DiaryPage() {
                 {ml} ml
               </Button>
             ))}
+            {waterOpen ? (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const ml = Math.round(Number(waterMl.replace(',', '.')));
+                  if (!(ml > 0 && ml <= 5000)) return;
+                  addWater.mutate({ date, ml });
+                  setWaterMl('');
+                  setWaterOpen(false);
+                }}
+              >
+                <input
+                  autoFocus
+                  inputMode="numeric"
+                  value={waterMl}
+                  onChange={(e) => setWaterMl(e.target.value.replace(/[^\d]/g, ''))}
+                  aria-label="Víz mennyisége (ml)"
+                  placeholder="ml"
+                  className="h-9 w-20 rounded-xl border border-line bg-card px-3 text-[16px]"
+                />
+                <Button type="submit" size="sm" disabled={!(Number(waterMl) > 0 && Number(waterMl) <= 5000)}>
+                  Hozzáad
+                </Button>
+              </form>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setWaterOpen(true)}>
+                Egyéni…
+              </Button>
+            )}
           </div>
         </Card>
       )}
@@ -245,6 +304,7 @@ export function DiaryPage() {
             kcal={total.kcal}
             onAdd={() => nav(`/hozzaadas?datum=${date}&etkezes=${m.id}`)}
             onEdit={setEditing}
+            onMenu={() => setMealMenu({ id: m.id, name: m.name, entries: list })}
           />
         );
       })}
@@ -273,6 +333,17 @@ export function DiaryPage() {
           <Button
             variant="secondary"
             block
+            icon={<CalendarDays className="h-4 w-4" />}
+            onClick={() => {
+              setMenu(false);
+              setCopy({ mealId: null, title: 'Másolás egy másik napról' });
+            }}
+          >
+            Másolás egy másik napról…
+          </Button>
+          <Button
+            variant="secondary"
+            block
             icon={<UtensilsCrossed className="h-4 w-4" />}
             onClick={() => nav('/receptek')}
           >
@@ -280,6 +351,52 @@ export function DiaryPage() {
           </Button>
         </div>
       </Sheet>
+
+      <Sheet open={!!mealMenu} onClose={() => setMealMenu(null)} title={mealMenu?.name ?? ''}>
+        {mealMenu && (
+          <div className="space-y-2 pb-2">
+            <Button
+              variant="secondary"
+              block
+              icon={<ListPlus className="h-4 w-4" />}
+              disabled={mealMenu.entries.length === 0}
+              onClick={() => {
+                setSaveTpl({ name: mealMenu.name, entries: mealMenu.entries });
+                setMealMenu(null);
+              }}
+            >
+              Mentés menüként
+            </Button>
+            <Button
+              variant="secondary"
+              block
+              icon={<Copy className="h-4 w-4" />}
+              onClick={() => copyFrom(addDays(date, -1), mealMenu.id)}
+            >
+              Másolás az előző napról
+            </Button>
+            <Button
+              variant="secondary"
+              block
+              icon={<CalendarDays className="h-4 w-4" />}
+              onClick={() => {
+                setCopy({ mealId: mealMenu.id, title: `${mealMenu.name} másolása` });
+                setMealMenu(null);
+              }}
+            >
+              Másolás egy másik napról…
+            </Button>
+          </div>
+        )}
+      </Sheet>
+
+      <CopySheet
+        state={copy}
+        today={date}
+        onClose={() => setCopy(null)}
+        onCopy={(from) => void copyFrom(from, copy?.mealId ?? null)}
+      />
+      <SaveTemplateSheet state={saveTpl} onClose={() => setSaveTpl(null)} />
     </div>
   );
 }
@@ -290,12 +407,14 @@ function MealSection({
   kcal,
   onAdd,
   onEdit,
+  onMenu,
 }: {
   title: string;
   entries: LogEntryDto[];
   kcal: number;
   onAdd: () => void;
   onEdit: (e: LogEntryDto) => void;
+  onMenu?: () => void;
 }) {
   return (
     <Card className="p-0">
@@ -306,13 +425,24 @@ function MealSection({
             <span className="ml-2 text-sm font-normal tabular-nums text-muted">{num(kcal)} kcal</span>
           )}
         </h2>
-        <button
-          onClick={onAdd}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-brand-700 transition active:scale-95 dark:bg-brand-900/60 dark:text-brand-300"
-          aria-label={`Hozzáadás: ${title}`}
-        >
-          <Plus className="h-5 w-5" />
-        </button>
+        <span className="flex items-center gap-1">
+          {onMenu && (
+            <button
+              onClick={onMenu}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-black/5 dark:hover:bg-white/10"
+              aria-label={`Műveletek: ${title}`}
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          )}
+          <button
+            onClick={onAdd}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-brand-700 transition active:scale-95 dark:bg-brand-900/60 dark:text-brand-300"
+            aria-label={`Hozzáadás: ${title}`}
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+        </span>
       </div>
       {entries.length > 0 && (
         <ul className="divide-y divide-line border-t border-line">
@@ -503,6 +633,161 @@ function EditEntrySheet({
               ))}
             </div>
           </fieldset>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+/** Másolás egy választott napról (az egész nap vagy egy étkezés). */
+function CopySheet({
+  state,
+  today,
+  onClose,
+  onCopy,
+}: {
+  state: { mealId: string | null; title: string } | null;
+  today: string;
+  onClose: () => void;
+  onCopy: (from: string) => void;
+}) {
+  const [from, setFrom] = useState('');
+  const [key, setKey] = useState<string | null>(null);
+  const k = state ? `${state.mealId}-${today}` : null;
+  if (k !== key) {
+    setKey(k);
+    setFrom(addDays(today, -1));
+  }
+  return (
+    <Sheet
+      open={!!state}
+      onClose={onClose}
+      title={state?.title ?? ''}
+      footer={
+        <Button block disabled={!from || from === today} onClick={() => onCopy(from)}>
+          Másolás ide: {fmtDate(parseISODate(today))}
+        </Button>
+      }
+    >
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        Melyik napról?
+        <input
+          type="date"
+          value={from}
+          max={addDays(todayISO(), 1)}
+          onChange={(e) => setFrom(e.target.value)}
+          className="h-12 rounded-2xl border border-line bg-card px-4 text-[16px]"
+        />
+      </label>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {[1, 2, 7].map((n) => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => setFrom(addDays(today, -n))}
+            className="rounded-full border border-line px-3 py-1 text-sm hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            {n === 1 ? 'előző nap' : n === 7 ? 'egy héttel korábban' : `${n} nappal korábban`}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Egy étkezés tételeinek mentése menüként (kijelölhetők a tételek). */
+function SaveTemplateSheet({
+  state,
+  onClose,
+}: {
+  state: { name: string; entries: LogEntryDto[] } | null;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [key, setKey] = useState<LogEntryDto[] | null>(null);
+  if (state && key !== state.entries) {
+    setKey(state.entries);
+    setName(state.name);
+    setPicked(new Set(state.entries.map((e) => e.id)));
+    setError(null);
+  }
+  const chosen = state?.entries.filter((e) => picked.has(e.id)) ?? [];
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ templates: TemplateDto[] }>('/templates', {
+        body: { name: name.trim(), entryIds: chosen.map((e) => e.id) },
+      });
+      qc.setQueryData(templatesKey, r.templates);
+      toast(`„${name.trim()}” menü mentve – a Hozzáadás oldalon egy kattintással felveheted`, 'success');
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet
+      open={!!state}
+      onClose={onClose}
+      title="Mentés menüként"
+      footer={
+        <Button
+          block
+          loading={busy}
+          disabled={!name.trim() || chosen.length === 0}
+          onClick={() => void save()}
+        >
+          Menü mentése
+          <span className="font-normal opacity-80">· {num(sumNutrients(chosen).kcal)} kcal</span>
+        </Button>
+      }
+    >
+      {state && (
+        <div className="space-y-3">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            A menü neve
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={80}
+              placeholder="pl. Szokásos reggeli"
+              className="h-12 rounded-2xl border border-line bg-card px-4 text-[16px] font-normal"
+            />
+          </label>
+          <fieldset className="space-y-1">
+            <legend className="mb-1 text-sm font-medium">Tételek</legend>
+            {state.entries.map((e) => (
+              <label key={e.id} className="flex items-center gap-3 rounded-xl px-1 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={picked.has(e.id)}
+                  onChange={(ev) => {
+                    const n = new Set(picked);
+                    if (ev.target.checked) n.add(e.id);
+                    else n.delete(e.id);
+                    setPicked(n);
+                  }}
+                  className="h-5 w-5 accent-brand-700"
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {e.name}{' '}
+                  <span className="text-muted tabular-nums">
+                    · {num(e.amount, 2)} {e.unit}
+                  </span>
+                </span>
+                <span className="shrink-0 tabular-nums text-muted">{num(e.kcal)} kcal</span>
+              </label>
+            ))}
+          </fieldset>
+          {error && <Alert tone="error">{error}</Alert>}
         </div>
       )}
     </Sheet>

@@ -267,7 +267,9 @@ describe('AI végpontok', () => {
     );
     const r1 = (await c.send('POST', '/api/foods/generate', { name: 'banán' })).json();
     expect(r1).toMatchObject({ existing: false, food: { name: 'Banán', source: 'ai', kcal: 89 } });
-    expect(r1.food.units).toEqual([{ unit: 'db', label: null, grams: 120 }]);
+    // darabos étel: az alapadag 1 db (nem „1 adag = 1 g”)
+    expect(r1.food.units).toEqual([{ unit: 'db', label: 'közepes', grams: 120 }]);
+    expect(r1.food.servingSize).toBeNull();
     expect((cap[0]!.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
       'generic_food',
     );
@@ -276,6 +278,90 @@ describe('AI végpontok', () => {
     expect(cap).toHaveLength(1);
     const list = (await c.get('/api/admin/foods?scope=ai')).json();
     expect(list.items.map((i: { name: string }) => i.name)).toEqual(['Banán']);
+  });
+
+  it('AI-étel: nem darabos ételnél 100 g az alapadag, a darabszámnak tűnő adagot eldobjuk', async () => {
+    const chicken = {
+      isFood: true,
+      name: 'Natúr csirkemell',
+      basis: 'g',
+      kcal: 110,
+      protein: 23,
+      carbs: 0,
+      sugar: 0,
+      fat: 1.5,
+      satFat: 0.4,
+      fiber: 0,
+      salt: 0.2,
+      servingSize: 1,
+      servingLabel: '1 db',
+      pieceGrams: null,
+      confidence: 0.9,
+    };
+    const c = await setup(
+      undefined,
+      mockGroq([], () => chicken),
+    );
+    const r = (await c.send('POST', '/api/foods/generate', { name: 'csirkemell' })).json();
+    expect(r.food).toMatchObject({
+      name: 'Natúr csirkemell',
+      servingSize: null,
+      servingLabel: null,
+      units: [],
+    });
+  });
+
+  it('AI-adagbecslés: „2 szelet kenyér” → gramm; menthető egyedi egységként', async () => {
+    const cap: Captured[] = [];
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => ({
+        quantity: 64,
+        perUnit: 32,
+        count: 2,
+        unit: 'Szelet',
+        confidence: 0.7,
+        note: 'Átlagos fehér kenyér',
+      })),
+    );
+    const r = await c.send('POST', '/api/ai/portion', {
+      name: 'Fehér kenyér',
+      basis: 'g',
+      description: '2 szelet',
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().estimate).toMatchObject({ quantity: 64, perUnit: 32, count: 2, unit: 'szelet' });
+    expect((cap[0]!.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
+      'portion_estimate',
+    );
+    expect(JSON.stringify(cap[0]!.body)).toContain('2 szelet');
+
+    const food = (
+      await c.send('POST', '/api/foods', {
+        name: 'Fehér kenyér',
+        kcal: 260,
+        protein: 8,
+        carbs: 50,
+        sugar: 3,
+        fat: 3,
+        satFat: 0.6,
+        fiber: 2.7,
+        salt: 1.2,
+      })
+    ).json().food;
+    const u = await c.send('POST', `/api/foods/${food.id}/units`, { unit: 'szelet', grams: 32 });
+    expect(u.statusCode, u.body).toBe(200);
+    expect(u.json().food.units).toEqual([{ unit: 'szelet', label: null, grams: 32 }]);
+    // naplózás az új egységgel
+    const e = await c.send('POST', '/api/log', {
+      id: crypto.randomUUID(),
+      date: '2026-12-01',
+      mealTypeId: null,
+      foodId: food.id,
+      amount: 2,
+      unit: 'szelet',
+    });
+    expect(e.json().entry).toMatchObject({ grams: 64, kcal: 166.4 });
   });
 
   it('érvénytelen AI-válasz → érthető hiba', async () => {

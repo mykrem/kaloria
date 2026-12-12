@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bmrMifflin, movingAverage, suggestGoals, type Profile } from '../src/goals.js';
+import { bmrMifflin, estimateTdee, movingAverage, suggestGoals, type Profile } from '../src/goals.js';
+import { defaultPortion } from '../src/food.js';
 import { addDays, dateRange, isValidISODate, weekStart } from '../src/date.js';
 import { mealIndexForHour } from '../src/diary.js';
 
@@ -94,5 +95,54 @@ describe('dátumok és trend', () => {
     expect(mealIndexForHour(7)).toBe(0);
     expect(mealIndexForHour(13)).toBe(2);
     expect(mealIndexForHour(23)).toBe(5);
+  });
+});
+
+describe('estimateTdee', () => {
+  const days = (n: number, kcal: number) =>
+    Array.from({ length: n }, (_, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, kcal }));
+  it('stabil súlynál a bevitel a TDEE', () => {
+    const r = estimateTdee(
+      days(28, 2200),
+      [
+        { date: '2026-01-01', weightKg: 70 },
+        { date: '2026-01-14', weightKg: 70 },
+        { date: '2026-01-28', weightKg: 70 },
+      ],
+      28,
+    );
+    expect(r).toMatchObject({ tdee: 2200, weeklyChange: 0 });
+  });
+  it('kevés adatnál null', () => {
+    expect(estimateTdee(days(5, 2000), [{ date: '2026-01-01', weightKg: 70 }], 28)).toBeNull();
+    expect(
+      estimateTdee(
+        days(20, 2000),
+        [
+          { date: '2026-01-01', weightKg: 70 },
+          { date: '2026-01-02', weightKg: 70 },
+          { date: '2026-01-03', weightKg: 70 },
+        ],
+        28,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('defaultPortion', () => {
+  const base = { servingSize: null, units: [], basis: 'g' as const, density: null };
+  it('megszokott → adag → darab → 100 g', () => {
+    expect(defaultPortion({ ...base, usual: { amount: 2, unit: 'g' } })).toEqual({ amount: 2, unit: 'g' });
+    expect(defaultPortion({ ...base, servingSize: 30 })).toEqual({ amount: 1, unit: 'adag' });
+    expect(defaultPortion({ ...base, servingSize: 1 })).toEqual({ amount: 100, unit: 'g' });
+    expect(defaultPortion({ ...base, units: [{ unit: 'db', label: null, grams: 120 }] })).toEqual({
+      amount: 1,
+      unit: 'db',
+    });
+    // a megszokott egység már nem értelmezhető → alapadag
+    expect(defaultPortion({ ...base, usual: { amount: 1, unit: 'szelet' } })).toEqual({
+      amount: 100,
+      unit: 'g',
+    });
   });
 });

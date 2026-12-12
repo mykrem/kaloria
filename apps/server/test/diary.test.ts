@@ -352,3 +352,144 @@ describe('receptek', () => {
     expect((await c.get(`/api/log?date=${D}`)).json().entries[0].name).toBe('Zabkása');
   });
 });
+
+describe('menük, megszokott adag, másolás', () => {
+  it('étkezés mentése menüként, majd rögzítése egy másik napra a mostani tápértékkel', async () => {
+    const z = await food(zab);
+    const meals = (await c.get(`/api/log?date=${D}`)).json().meals;
+    const e1 = uuid();
+    const e2 = uuid();
+    await c.send('POST', '/api/log', {
+      id: e1,
+      date: D,
+      mealTypeId: meals[0].id,
+      foodId: z.id,
+      amount: 1,
+      unit: 'adag',
+    });
+    await c.send('POST', '/api/log', {
+      id: e2,
+      date: D,
+      mealTypeId: meals[0].id,
+      name: 'Kávé tejjel',
+      amount: 1,
+      unit: 'bögre',
+      grams: 250,
+      nutrients: { kcal: 60, protein: 3, carbs: 5, sugar: 5, fat: 3, satFat: 2, fiber: 0, salt: 0.1 },
+    });
+    const r = await c.send('POST', '/api/templates', { name: 'Szokásos reggeli', entryIds: [e1, e2] });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().template).toMatchObject({ name: 'Szokásos reggeli', totals: { kcal: 245 } });
+    expect(r.json().template.items).toHaveLength(2);
+    const tpl = r.json().template;
+
+    // a zabpehely tápértéke változik → a menü már az újjal számol, a kávé a pillanatképből
+    await c.send('PUT', `/api/foods/${z.id}`, { ...zab, kcal: 400 });
+    const D2 = '2026-12-12';
+    const l = await c.send('POST', `/api/templates/${tpl.id}/log`, { date: D2, mealTypeId: meals[1].id });
+    expect(l.statusCode, l.body).toBe(200);
+    expect(l.json().logged).toBe(2);
+    expect(l.json().day.entries.map((e: { name: string; kcal: number }) => [e.name, e.kcal])).toEqual([
+      ['Zabpehely', 200],
+      ['Kávé tejjel', 60],
+    ]);
+    expect(l.json().day.entries.every((e: { mealTypeId: string }) => e.mealTypeId === meals[1].id)).toBe(
+      true,
+    );
+
+    // más felhasználó nem éri el
+    const other = new Client(app);
+    await c.send('PUT', '/api/admin/registration', { mode: 'open' });
+    await register(other, new VirtualAuthenticator(ORIGIN), 'bela');
+    expect((await other.get('/api/templates')).json().templates).toEqual([]);
+    expect(
+      (await other.send('POST', `/api/templates/${tpl.id}/log`, { date: D2, mealTypeId: null })).statusCode,
+    ).toBe(404);
+
+    // tétel eltávolítása, átnevezés, törlés
+    const p = await c.send('PATCH', `/api/templates/${tpl.id}`, {
+      name: 'Reggeli',
+      removeItemIds: [tpl.items[1].id],
+    });
+    expect(p.json().templates[0]).toMatchObject({ name: 'Reggeli', totals: { kcal: 185 } });
+    expect(
+      (await c.send('PATCH', `/api/templates/${tpl.id}`, { removeItemIds: [tpl.items[0].id] })).statusCode,
+    ).toBe(400);
+    await c.send('DELETE', `/api/templates/${tpl.id}`);
+    expect((await c.get('/api/templates')).json().templates).toEqual([]);
+  });
+
+  it('megszokott adag: a leggyakoribb mennyiség+egység jön vissza az ételnél', async () => {
+    const z = await food(zab);
+    const log = (amount: number, unit: string) =>
+      c.send('POST', '/api/log', { id: uuid(), date: D, mealTypeId: null, foodId: z.id, amount, unit });
+    expect((await c.get(`/api/foods/${z.id}`)).json().food.usual).toBeNull();
+    await log(60, 'g');
+    await log(1, 'adag');
+    await log(1, 'adag');
+    await log(80, 'g');
+    expect((await c.get(`/api/foods/${z.id}`)).json().food.usual).toEqual({ amount: 1, unit: 'adag' });
+    const s = (await c.get('/api/foods/search?q=zabpehely&external=0')).json();
+    expect(s.items[0].usual).toEqual({ amount: 1, unit: 'adag' });
+  });
+
+  it('egy étkezés másolása egy választott napról', async () => {
+    const z = await food(zab);
+    const meals = (await c.get(`/api/log?date=${D}`)).json().meals;
+    const from = '2026-12-01';
+    for (const m of [meals[0], meals[2]])
+      await c.send('POST', '/api/log', {
+        id: uuid(),
+        date: from,
+        mealTypeId: m.id,
+        foodId: z.id,
+        amount: 50,
+        unit: 'g',
+      });
+    const r = await c.send('POST', '/api/log/copy', { from, to: D, mealTypeId: meals[2].id });
+    expect(r.json().copied).toBe(1);
+    expect(r.json().day.entries.map((e: { mealTypeId: string }) => e.mealTypeId)).toEqual([meals[2].id]);
+  });
+
+  it('statisztika: adaptív TDEE a naplózott bevitelből és a súlytrendből', async () => {
+    const to = '2026-12-28';
+    // 21 nap 2000 kcal, a súly 3 hét alatt 80 → 79,1 kg (−0,3 kg/hét ≈ 330 kcal/nap hiány)
+    for (let i = 0; i < 21; i++) {
+      const date = `2026-12-${String(8 + i).padStart(2, '0')}`;
+      await c.send('POST', '/api/log', {
+        id: uuid(),
+        date,
+        mealTypeId: null,
+        name: 'Nap',
+        amount: 1,
+        unit: 'adag',
+        grams: 1000,
+        nutrients: {
+          kcal: 2000,
+          protein: 100,
+          carbs: 250,
+          sugar: 50,
+          fat: 60,
+          satFat: 20,
+          fiber: 25,
+          salt: 5,
+        },
+      });
+    }
+    for (const [date, kg] of [
+      ['2026-12-08', 80],
+      ['2026-12-15', 79.7],
+      ['2026-12-22', 79.4],
+      ['2026-12-28', 79.14],
+    ] as const)
+      await c.send('POST', '/api/body', { id: uuid(), date, weightKg: kg });
+    const s = (await c.get(`/api/stats?from=2026-12-22&to=${to}`)).json();
+    expect(s.tdee).toMatchObject({ intake: 2000, loggedDays: 21, weighIns: 4 });
+    expect(s.tdee.weeklyChange).toBeCloseTo(-0.3, 1);
+    expect(s.tdee.tdee).toBeGreaterThan(2300);
+    expect(s.tdee.tdee).toBeLessThan(2380);
+    expect(s.days[0].satFat).toBe(20);
+    // kevés adat → nincs becslés
+    expect((await c.get('/api/stats?from=2026-11-01&to=2026-11-07')).json().tdee).toBeNull();
+  });
+});

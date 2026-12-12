@@ -131,3 +131,28 @@ export const RecipeInputSchema = z.object({
     .max(100),
 });
 export type RecipeInput = z.infer<typeof RecipeInputSchema>;
+
+/** Mentett étkezés („menü”) létrehozása naplóbejegyzésekből. */
+export const TemplateInputSchema = z.object({
+  name: z.string().trim().min(1, 'Add meg a menü nevét').max(80),
+  entryIds: z.array(z.string().uuid()).min(1, 'Legalább egy tétel kell').max(40),
+});
+
+export interface TemplateItemDto extends Nutrients {
+  id: string;
+  foodId: string | null;
+  name: string;
+  brand: string | null;
+  source: FoodSource;
+  amount: number;
+  unit: string;
+  grams: number;
+}
+
+export interface TemplateDto {
+  id: string;
+  name: string;
+  items: TemplateItemDto[];
+  totals: Nutrients;
+  updatedAt: number;
+}

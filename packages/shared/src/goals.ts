@@ -111,3 +111,55 @@ export function movingAverage(points: { date: string; value: number }[], window 
     return { date: p.date, value: p.value, trend: Math.round(avg * 10) / 10 };
   });
 }
+
+export interface TdeeEstimate {
+  /** becsült tényleges napi energiaszükséglet (kcal) */
+  tdee: number;
+  /** átlagos napi bevitel a naplózott napokon */
+  intake: number;
+  /** a testsúly-trend változása kg/hét (negatív = fogyás) */
+  weeklyChange: number;
+  /** a számításhoz használt időszak (nap), naplózott napok és mérések száma */
+  days: number;
+  loggedDays: number;
+  weighIns: number;
+}
+
+/**
+ * Adaptív TDEE: a naplózott bevitel és a testsúly-trend változása alapján.
+ * TDEE ≈ átlagos bevitel − (súlyváltozás kg/nap × 7700). A trend a mérésekre illesztett egyenes meredeksége,
+ * így egy-egy napi ingadozás nem torzít. null, ha kevés az adat (legalább 14 nap, 10 naplózott nap
+ * és 3, legalább 10 napot átfogó mérés kell). Tájékoztató becslés: a hiányos naplózás alábecsli.
+ */
+export function estimateTdee(
+  intake: { date: string; kcal: number }[],
+  weights: { date: string; weightKg: number }[],
+  days: number,
+): TdeeEstimate | null {
+  const logged = intake.filter((d) => d.kcal > 0);
+  if (days < 14 || logged.length < 10 || weights.length < 3) return null;
+  const t = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
+  const xs = weights.map((w) => t(w.date));
+  const span = Math.max(...xs) - Math.min(...xs);
+  if (span < 10) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const my = weights.reduce((a, w) => a + w.weightKg, 0) / weights.length;
+  let num = 0;
+  let den = 0;
+  weights.forEach((w, i) => {
+    num += (xs[i]! - mx) * (w.weightKg - my);
+    den += (xs[i]! - mx) ** 2;
+  });
+  const slope = den ? num / den : 0; // kg/nap
+  const avgIntake = logged.reduce((a, d) => a + d.kcal, 0) / logged.length;
+  const tdee = Math.round((avgIntake - slope * KCAL_PER_KG) / 10) * 10;
+  if (!Number.isFinite(tdee) || tdee < 800 || tdee > 8000) return null;
+  return {
+    tdee,
+    intake: Math.round(avgIntake),
+    weeklyChange: Math.round(slope * 7 * 100) / 100,
+    days,
+    loggedDays: logged.length,
+    weighIns: weights.length,
+  };
+}

@@ -7,6 +7,7 @@ import {
   GenericFoodSchema,
   LabelAnalysisSchema,
   MealAnalysisSchema,
+  PortionEstimateSchema,
   TranslationSchema,
   WeeklySummarySchema,
   addDays,
@@ -52,8 +53,18 @@ const GENERIC_SYSTEM =
   'tápértéke 100 g-ra (italnál 100 ml-re, basis=ml), átlagos, megbízható táblázati értékek alapján. ' +
   'A name rövid, általános magyar név legyen, egyes számban, nagy kezdőbetűvel (pl. „Banán”, ' +
   '„Natúr csirkemell”). Ha nyers és elkészített forma is szóba jön, a név alapján a valószínűbbet válaszd, ' +
-  'és ha fontos, tedd a névbe (pl. „Főtt rizs”). Ha darabos (pl. banán, tojás, alma), a pieceGrams egy ' +
-  'közepes darab tömege. servingSize/servingLabel: egy jellemző adag. Ha nem étel, isFood=false.';
+  'és ha fontos, tedd a névbe (pl. „Főtt rizs”). Ha darabonként szokás enni (pl. banán, tojás, alma, ' +
+  'zsemle), a pieceGrams egy közepes darab tömege GRAMMBAN (banán ≈ 120), servingSize=null. Ha nem darabos ' +
+  '(pl. csirkemell, rizs, túró, tej), pieceGrams=null és servingSize=null (az alapadag 100 g / 100 ml). ' +
+  'A servingSize sosem darabszám. Ha nem étel, isFood=false.';
+
+const PORTION_SYSTEM =
+  SYSTEM_BASE +
+  ' Feladat: becsüld meg, mennyi az adott étel leírt adagja grammban (italnál ml-ben), átlagos magyar ' +
+  'kiszereléssel és szokásos méretekkel (pl. 1 szelet fehér kenyér ≈ 30–35 g, 1 marék dió ≈ 25–30 g, ' +
+  '1 evőkanál olaj ≈ 13 g). quantity: a teljes leírt mennyiség; count: a darabszám a leírásban (ha nincs, 1); ' +
+  'perUnit = quantity / count; unit: az egység rövid, kisbetűs magyar neve (szelet, db, marék, evőkanál, ' +
+  'kávéskanál, bögre, adag…). Ha a méret jelző (vékony, vastag, kis, nagy) szerepel, vedd figyelembe.';
 
 const LABEL_SYSTEM =
   SYSTEM_BASE +
@@ -223,6 +234,7 @@ export async function aiRoutes(app: FastifyInstance) {
     if (!g.isFood || !g.name.trim()) throw badRequest(`A(z) „${name}” nem ismerhető fel ételként.`);
     const again = await app.foods.findByName(g.name, uid);
     if (again) return { food: (await app.foods.toDto([again], uid))[0], existing: true };
+    const piece = Boolean(g.pieceGrams && g.pieceGrams >= 2);
     const row = await app.foods.createAi(
       {
         name: g.name.trim(),
@@ -235,15 +247,53 @@ export async function aiRoutes(app: FastifyInstance) {
         satFat: g.satFat,
         fiber: g.fiber,
         salt: g.salt,
-        servingSize: g.servingSize || null,
-        servingLabel: g.servingLabel || null,
+        // alapadag: darabos ételnél 1 db, különben 100 g/ml (a túl kicsi „adag” valójában darabszám volt)
+        servingSize: !piece && g.servingSize && g.servingSize >= 20 ? g.servingSize : null,
+        servingLabel: !piece && g.servingSize && g.servingSize >= 20 ? g.servingLabel || null : null,
         confidence: Math.min(g.confidence, 0.75),
-        units: g.pieceGrams ? [{ unit: 'db', label: null, grams: g.pieceGrams }] : [],
+        units: piece ? [{ unit: 'db', label: 'közepes', grams: Math.round(g.pieceGrams!) }] : [],
       },
       uid,
     );
     req.log.info({ foodId: row.id }, 'AI-étel generálva');
     return { food: (await app.foods.toDto([row], uid))[0], existing: false };
+  });
+
+  /** AI-adagbecslés: „1 szelet”, „egy marék” → mennyiség az étel bázisegységében (g / ml). */
+  app.post('/api/ai/portion', { ...pre, config: aiLimit }, async (req) => {
+    const body = parse(
+      z.object({
+        name: z.string().trim().min(1).max(160),
+        basis: z.enum(['g', 'ml']).default('g'),
+        description: z.string().trim().min(1).max(120),
+      }),
+      req.body,
+    );
+    const r = await llm.call({
+      kind: 'portion',
+      userId: req.user!.id,
+      system: PORTION_SYSTEM,
+      text:
+        `Étel: """${body.name}""" (mértékegység: ${body.basis}).\n` +
+        `Adag leírása: """${body.description}"""`,
+      schema: PortionEstimateSchema,
+      schemaName: 'portion_estimate',
+      maxOutputTokens: 600,
+      reasoning: 'low',
+    });
+    const p = r.data;
+    if (!(p.quantity > 0)) throw badRequest('Ezt az adagot nem sikerült megbecsülni – írd le pontosabban.');
+    const count = p.count > 0 ? p.count : 1;
+    return {
+      estimate: {
+        ...p,
+        count,
+        quantity: Math.round(p.quantity),
+        perUnit: Math.round((p.perUnit > 0 ? p.perUnit : p.quantity / count) * 10) / 10,
+        unit: p.unit.trim().toLowerCase().slice(0, 20) || 'adag',
+      },
+      model: r.model,
+    };
   });
 
   // ------------------------------------------------------------ heti összefoglaló

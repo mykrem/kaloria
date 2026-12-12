@@ -5,6 +5,30 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.4.0] – 2026-12-12
+
+### Új
+
+- Mentett menük: egy étkezés tételei („szokásos reggeli”) menüként menthetők, és a Hozzáadás oldalon egy
+  kattintással rögzíthetők. Az adatbázisban lévő ételek a mostani tápértékükkel kerülnek a naplóba.
+- Másolás bármelyik napról: az egész nap vagy csak egy étkezés (az étkezés „…” menüjéből is).
+- Megszokott adag: az étel a leggyakrabban rögzített mennyiséggel és egységgel nyílik.
+- AI-adagbecslés az étel adatlapján („1 vékony szelet”, „egy marék”) → gramm; az eredmény egyedi
+  egységként menthető (pl. 1 szelet = 32 g), így legközelebb a listából választható.
+- Statisztika: adaptív TDEE (a valós fenntartó kalória a naplózott bevitelből és a testsúly-trendből, az
+  utolsó 28 nap alapján), testsúly mozgóátlaggal, átlagos eltérés a céltól (napi bontás a táblázatban),
+  mikrotápanyagok (rost, cukor, telített zsír, só) a célhoz mérve, energia étkezésenként.
+- Víz egyéni mennyiséggel.
+- Hibás adat jelzése ételenként; az admin Ételadatbázis oldalon a jelzések lezárhatók.
+- Admin: lehetséges duplikátumok listája (azonos név vagy vonalkód) csoportonként, egy kattintásos
+  összevonással; a naplóbejegyzések, receptek, kedvencek, menük és egységek átkerülnek a megmaradó tételre.
+
+### Javítva
+
+- Az AI-étel alapadagja 1 g lehetett (a modell darabszámot adott adagméretnek): darabos ételnél (banán)
+  1 db, egyébként (csirkemell) 100 g az alap. A meglévő hibás AI-ételeket a migráció kijavítja.
+- Két egymásra nyitott lap azonos címazonosítót kapott (akadálymentesség).
+
 ## [2.3.0] – 2026-12-12
 
 ### Új

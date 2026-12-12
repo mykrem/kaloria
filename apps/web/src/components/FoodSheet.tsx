@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Heart, Pencil, ShieldCheck } from 'lucide-react';
+import { Flag, Heart, Pencil, ShieldCheck } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
-import { needsVerification, type FoodDto } from '@kaloria/shared';
+import { defaultPortion, needsVerification, type FoodDto } from '@kaloria/shared';
 import { Button, Sheet } from './ui';
 import {
   AmountPicker,
@@ -16,6 +16,8 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { useToast } from './toast';
 import { BarcodeView } from './BarcodeView';
+import { PortionHelper } from './PortionHelper';
+import { ReportFoodSheet } from './ReportFoodSheet';
 import { useMe } from '../auth/useAuth';
 import { num } from '../lib/format';
 import { cn } from '../lib/cn';
@@ -31,7 +33,7 @@ export interface AddPayload {
 
 /** Élelmiszer részletei, mennyiségválasztóval. Az `onAdd` adja a fő műveletet (pl. naplóba). */
 export function FoodSheet({
-  food,
+  food: foodProp,
   onClose,
   onAdd,
   addLabel = 'Hozzáadás a naplóhoz',
@@ -55,24 +57,24 @@ export function FoodSheet({
   const [unit, setUnit] = useState('g');
   const [fav, setFav] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState(false);
+  // az adagbecslőben mentett új egység után a frissített étel
+  const [updated, setUpdated] = useState<FoodDto | null>(null);
+  const food = updated && foodProp && updated.id === foodProp.id ? updated : foodProp;
 
   useEffect(() => {
+    const food = foodProp;
     if (!food) return;
     if (initialAmount !== undefined && initialUnit) {
       setAmount(String(initialAmount).replace('.', ','));
       setUnit(initialUnit);
-    } else if (food.servingSize) {
-      setAmount('1');
-      setUnit('adag');
-    } else if (food.units[0]) {
-      setAmount('1');
-      setUnit(food.units[0].unit);
     } else {
-      setAmount('100');
-      setUnit(food.basis);
+      const p = defaultPortion(food);
+      setAmount(String(p.amount).replace('.', ','));
+      setUnit(p.unit);
     }
     setFav(Boolean(food.favorite));
-  }, [food, initialAmount, initialUnit]);
+  }, [foodProp, initialAmount, initialUnit]);
 
   const scaled = useScaled(food, amount, unit);
 
@@ -189,6 +191,21 @@ export function FoodSheet({
             />
           )}
 
+          {onAdd && (
+            <PortionHelper
+              food={food}
+              onApply={(a, u) => {
+                setAmount(String(a).replace('.', ','));
+                setUnit(u);
+              }}
+              onFoodUpdate={(f, a, u) => {
+                setUpdated(f);
+                setAmount(String(a).replace('.', ','));
+                setUnit(u);
+              }}
+            />
+          )}
+
           {scaled && onAdd && (
             <div className="rounded-2xl bg-surface p-3 text-sm">
               <MacroLine n={scaled.n} />
@@ -218,8 +235,18 @@ export function FoodSheet({
             </p>
           )}
           {food.source === 'usda' && <p className="text-xs text-muted">Adatforrás: USDA FoodData Central.</p>}
+          {!food.id.startsWith('ext-') && (
+            <button
+              type="button"
+              onClick={() => setReport(true)}
+              className="flex items-center gap-1.5 text-sm text-muted underline-offset-2 hover:underline"
+            >
+              <Flag className="h-3.5 w-3.5" aria-hidden /> Hibás adat jelzése
+            </button>
+          )}
         </div>
       )}
+      <ReportFoodSheet food={report ? food : null} onClose={() => setReport(false)} />
     </Sheet>
   );
 }

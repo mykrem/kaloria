@@ -100,15 +100,17 @@ const mock = createServer((req, res) => {
         ? LABEL
         : name === 'generic_food'
           ? GENERIC
-          : name === 'translation'
-            ? { english: 'food' }
-            : name === 'weekly_summary'
-              ? {
-                  headline: 'Kiegyensúlyozott hét',
-                  highlights: ['Átlagosan a cél közelében maradtál.'],
-                  suggestions: ['Egyél több rostot.'],
-                }
-              : MEAL;
+          : name === 'portion_estimate'
+            ? { quantity: 64, perUnit: 32, count: 2, unit: 'szelet', confidence: 0.7, note: 'Átlagos szelet' }
+            : name === 'translation'
+              ? { english: 'food' }
+              : name === 'weekly_summary'
+                ? {
+                    headline: 'Kiegyensúlyozott hét',
+                    highlights: ['Átlagosan a cél közelében maradtál.'],
+                    suggestions: ['Egyél több rostot.'],
+                  }
+                : MEAL;
     res.end(
       JSON.stringify({
         choices: [

@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import { and, asc, count, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { foods, logEntries, users } from '../db/schema.js';
-import { FOODS_EXPORT_FORMAT, FoodImportItemSchema, type FoodsExport } from '@kaloria/shared';
-import { badRequest } from '../lib/errors.js';
+import { favorites, foodReports, foods, logEntries, recipeItems, users } from '../db/schema.js';
+import {
+  FOODS_EXPORT_FORMAT,
+  FoodImportItemSchema,
+  type DuplicateGroup,
+  type FoodReportDto,
+  type FoodsExport,
+} from '@kaloria/shared';
+import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { MergeError, normalizeName } from '../foods/service.js';
 
@@ -84,6 +90,139 @@ export async function adminFoodRoutes(app: FastifyInstance) {
       if (e instanceof MergeError) throw badRequest(e.message);
       throw e;
     }
+  });
+
+  /**
+   * Lehetséges duplikátumok: azonos normalizált név+márka vagy azonos vonalkód (a receptek nélkül).
+   * A régebben (a duplikáció-ellenőrzés előtt) keletkezett párok összevonásához.
+   */
+  app.get('/api/admin/foods/duplicates', pre, async (req): Promise<{ groups: DuplicateGroup[] }> => {
+    const notRecipe = sql`${foods.source} <> 'recipe'`;
+    const byName = await app.db
+      .select({ key: foods.nameNorm })
+      .from(foods)
+      .where(notRecipe)
+      .groupBy(foods.nameNorm)
+      .having(sql`count(*) > 1`)
+      .limit(200);
+    const byBarcode = await app.db
+      .select({ key: foods.barcode })
+      .from(foods)
+      .where(and(notRecipe, sql`${foods.barcode} is not null`))
+      .groupBy(foods.barcode)
+      .having(sql`count(*) > 1`)
+      .limit(200);
+    const rows = await app.db
+      .select()
+      .from(foods)
+      .where(
+        and(
+          notRecipe,
+          or(
+            byName.length
+              ? inArray(
+                  foods.nameNorm,
+                  byName.map((r) => r.key),
+                )
+              : sql`false`,
+            byBarcode.length
+              ? inArray(
+                  foods.barcode,
+                  byBarcode.map((r) => r.key!),
+                )
+              : sql`false`,
+          ),
+        ),
+      )
+      .orderBy(desc(foods.verified), asc(foods.createdAt));
+    const dtos = new Map((await app.foods.toDto(rows, req.user!.id)).map((f) => [f.id, f]));
+    const ids = rows.map((r) => r.id);
+    const countBy = async (
+      col: typeof logEntries.foodId | typeof recipeItems.foodId | typeof favorites.foodId,
+    ) => {
+      if (ids.length === 0) return new Map<string, number>();
+      const res = await app.db
+        .select({ id: col, n: count() })
+        .from(col.table)
+        .where(inArray(col, ids))
+        .groupBy(col);
+      return new Map(res.map((r) => [r.id as string, r.n]));
+    };
+    const entries = await countBy(logEntries.foodId);
+    const recipesN = await countBy(recipeItems.foodId);
+    const favs = await countBy(favorites.foodId);
+    const withUses = (id: string) => ({
+      ...dtos.get(id)!,
+      uses: { entries: entries.get(id) ?? 0, recipes: recipesN.get(id) ?? 0, favorites: favs.get(id) ?? 0 },
+    });
+    const groups: DuplicateGroup[] = [];
+    const seen = new Set<string>();
+    for (const b of byBarcode) {
+      const g = rows.filter((r) => r.barcode === b.key);
+      if (g.length < 2) continue;
+      g.forEach((r) => seen.add(r.id));
+      groups.push({ key: `barcode:${b.key}`, reason: 'barcode', foods: g.map((r) => withUses(r.id)) });
+    }
+    for (const n of byName) {
+      const g = rows.filter((r) => r.nameNorm === n.key && !seen.has(r.id));
+      if (g.length < 2) continue;
+      groups.push({ key: `name:${n.key}`, reason: 'name', foods: g.map((r) => withUses(r.id)) });
+    }
+    return { groups };
+  });
+
+  // ------------------------------------------------------------ hibajelzések
+  app.get('/api/admin/reports', pre, async (req): Promise<{ reports: FoodReportDto[]; open: number }> => {
+    const { status } = parse(
+      z.object({ status: z.enum(['open', 'resolved', 'rejected', 'all']).default('open') }),
+      req.query ?? {},
+    );
+    const rows = await app.db
+      .select({
+        r: foodReports,
+        user: users.username,
+        food: {
+          id: foods.id,
+          name: foods.name,
+          brand: foods.brand,
+          source: foods.source,
+          verified: foods.verified,
+        },
+      })
+      .from(foodReports)
+      .leftJoin(users, eq(users.id, foodReports.userId))
+      .leftJoin(foods, eq(foods.id, foodReports.foodId))
+      .where(status === 'all' ? undefined : eq(foodReports.status, status))
+      .orderBy(desc(foodReports.createdAt))
+      .limit(200);
+    const open = (
+      await app.db.select({ n: count() }).from(foodReports).where(eq(foodReports.status, 'open'))
+    )[0]!.n;
+    return {
+      open,
+      reports: rows.map(({ r, user, food }) => ({
+        id: r.id,
+        food: food?.id ? food : null,
+        user,
+        message: r.message,
+        status: r.status,
+        createdAt: r.createdAt.getTime(),
+        resolvedAt: r.resolvedAt?.getTime() ?? null,
+      })),
+    };
+  });
+
+  app.patch('/api/admin/reports/:id', pre, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    const { status } = parse(z.object({ status: z.enum(['open', 'resolved', 'rejected']) }), req.body);
+    const done = status !== 'open';
+    const r = await app.db
+      .update(foodReports)
+      .set({ status, resolvedAt: done ? new Date() : null, resolvedBy: done ? req.user!.id : null })
+      .where(eq(foodReports.id, id))
+      .returning({ id: foodReports.id });
+    if (!r.length) throw notFound('Nincs ilyen jelzés.');
+    return { ok: true };
   });
 
   // ------------------------------------------------------------ tömeges műveletek

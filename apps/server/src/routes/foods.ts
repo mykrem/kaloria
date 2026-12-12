@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { BarcodeSchema, FoodInputSchema, validGtin } from '@kaloria/shared';
-import { favorites } from '../db/schema.js';
+import { BarcodeSchema, FoodInputSchema, FoodReportInputSchema, validGtin } from '@kaloria/shared';
+import { favorites, foodReports, foodUnits, foods } from '../db/schema.js';
 import { ExternalIdRe, FoodService, isExternalId } from '../foods/service.js';
 import { OpenFoodFacts } from '../foods/off.js';
 import { Usda } from '../foods/usda.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { UpstreamError } from '../lib/http.js';
 import { parse } from '../lib/validate.js';
 
@@ -137,4 +137,72 @@ export async function foodRoutes(app: FastifyInstance) {
     await app.db.delete(favorites).where(and(eq(favorites.userId, req.user!.id), eq(favorites.foodId, id)));
     return { favorite: false };
   });
+
+  // ------------------------------------------------------------ adag mint egyedi egység (pl. 1 szelet = 32 g)
+  app.post('/api/foods/:id/units', pre, async (req) => {
+    const { id } = parse(IdParam, req.params);
+    const body = parse(
+      z.object({
+        unit: z.string().trim().min(1).max(20),
+        label: z.string().trim().max(40).nullish(),
+        grams: z.number().positive().max(10_000),
+      }),
+      req.body,
+    );
+    const row = (await app.db.select().from(foods).where(eq(foods.id, id)))[0];
+    const visible = row && (row.shared || row.ownerId === req.user!.id);
+    if (!row || !visible) throw notFound('Nincs ilyen élelmiszer.');
+    if (row.source === 'recipe') throw badRequest('Receptnél nem adható meg egyedi egység.');
+    const unit = unitId(body.unit);
+    const existing = (
+      await app.db
+        .select()
+        .from(foodUnits)
+        .where(and(eq(foodUnits.foodId, id), eq(foodUnits.unit, unit)))
+    )[0];
+    // a közös tételnél meglévő egységet csak a tulajdonos / admin írhat felül
+    if (existing && row.ownerId !== req.user!.id && !isAdmin(req))
+      throw conflict(`Ennél az ételnél már van „${unit}” egység (${existing.grams} ${row.basis}).`);
+    await app.db
+      .insert(foodUnits)
+      .values({ foodId: id, unit, label: body.label ?? null, grams: body.grams })
+      .onConflictDoUpdate({
+        target: [foodUnits.foodId, foodUnits.unit],
+        set: { grams: body.grams, label: body.label ?? null },
+      });
+    await app.db
+      .update(foods)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(foods.id, id));
+    return { food: await app.foods.get(id, req.user!.id, isAdmin(req)) };
+  });
+
+  // ------------------------------------------------------------ hibás adat jelzése
+  app.post(
+    '/api/foods/:id/report',
+    { ...pre, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const { id } = parse(IdParam, req.params);
+      const { message } = parse(FoodReportInputSchema, req.body);
+      if (!(await app.foods.get(id, req.user!.id))) throw notFound('Nincs ilyen élelmiszer.');
+      await app.db.insert(foodReports).values({ foodId: id, userId: req.user!.id, message });
+      req.log.info({ foodId: id }, 'étel hibajelzés');
+      return { ok: true };
+    },
+  );
+}
+
+/** Az AI / felhasználó által megadott egységnév → a beépített azonosító, ha van ilyen. */
+const UNIT_ALIASES: Record<string, string> = {
+  darab: 'db',
+  'db.': 'db',
+  marék: 'marek',
+  marek: 'marek',
+  szelet: 'szelet',
+  csomag: 'csomag',
+  adag: 'adag',
+};
+export function unitId(name: string): string {
+  const n = name.trim().toLowerCase();
+  return UNIT_ALIASES[n] ?? n;
 }

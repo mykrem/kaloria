@@ -52,9 +52,5 @@ export function FoodRow({
   );
 }
 
-/** A gyors hozzáadás alapmennyisége – ugyanaz, amivel a részletek lap is nyílik. */
-export function defaultPortion(f: FoodDto): { amount: number; unit: string } {
-  if (f.servingSize) return { amount: 1, unit: 'adag' };
-  if (f.units[0]) return { amount: 1, unit: f.units[0].unit };
-  return { amount: 100, unit: f.basis };
-}
+/** A gyors hozzáadás alapmennyisége – ugyanaz, amivel a részletek lap is nyílik (megszokott adag előnyben). */
+export { defaultPortion } from '@kaloria/shared';

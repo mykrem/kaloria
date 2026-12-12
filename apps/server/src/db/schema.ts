@@ -310,6 +310,64 @@ export const favorites = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.foodId] })],
 );
 
+/** Mentett étkezés („menü”): több tétel egyben rögzíthető. A tételek pillanatképek, élelmiszer-hivatkozással. */
+export const mealTemplates = pgTable(
+  'meal_templates',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('meal_templates_user_idx').on(t.userId)],
+);
+
+export const mealTemplateItems = pgTable(
+  'meal_template_items',
+  {
+    id: id(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => mealTemplates.id, { onDelete: 'cascade' }),
+    foodId: text('food_id').references(() => foods.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    brand: text('brand'),
+    source: text('source', { enum: FOOD_SOURCES }).notNull(),
+    amount: doublePrecision('amount').notNull(),
+    unit: text('unit').notNull(),
+    grams: doublePrecision('grams').notNull(),
+    ...nutrients(),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [index('meal_template_items_tpl_idx').on(t.templateId)],
+);
+
+/** Hibás tápérték / adat jelzése egy élelmiszernél – az admin ellenőrzési sorába kerül. */
+export const foodReports = pgTable(
+  'food_reports',
+  {
+    id: id(),
+    foodId: text('food_id')
+      .notNull()
+      .references(() => foods.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    message: text('message').notNull(),
+    status: text('status', { enum: ['open', 'resolved', 'rejected'] })
+      .notNull()
+      .default('open'),
+    createdAt: createdAt(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('food_reports_status_idx').on(t.status, t.createdAt),
+    index('food_reports_food_idx').on(t.foodId),
+  ],
+);
+
 // ---------------------------------------------------------------- Célok, mérések
 
 export const profiles = pgTable('profiles', {
@@ -395,7 +453,7 @@ export const aiCalls = pgTable(
     id: id(),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     kind: text('kind', {
-      enum: ['photo', 'label', 'text', 'generate', 'summary', 'translate', 'test'],
+      enum: ['photo', 'label', 'text', 'generate', 'portion', 'summary', 'translate', 'test'],
     }).notNull(),
     model: text('model').notNull(),
     inputTokens: integer('input_tokens').notNull().default(0),

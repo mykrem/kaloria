@@ -27,6 +27,7 @@ import { adminFoodRoutes } from './routes/admin-foods.js';
 import { adminUpdateRoutes } from './routes/admin-update.js';
 import { accountRoutes } from './routes/account.js';
 import { statsRoutes } from './routes/stats.js';
+import { templateRoutes } from './routes/templates.js';
 import { Groq } from './ai/groq.js';
 import type { OpenFoodFacts } from './foods/off.js';
 import type { Usda } from './foods/usda.js';
@@ -202,6 +203,7 @@ export async function buildApp({
   await app.register(foodsPlugin);
   await app.register(foodRoutes);
   await app.register(diaryRoutes);
+  await app.register(templateRoutes);
   await app.register(goalRoutes);
   await app.register(recipeRoutes);
   await app.register(aiRoutes);

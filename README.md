@@ -6,7 +6,7 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 <p align="center">
   <img src="docs/screenshots/07-naplo-light.png" width="200" alt="Napló">
   <img src="docs/screenshots/08-ai-szoveg-dark.png" width="200" alt="Szöveges AI-rögzítés">
-  <img src="docs/screenshots/05-vonalkod-talalat-light.png" width="200" alt="Vonalkódos találat">
+  <img src="docs/screenshots/07b-adagbecsles-light.png" width="200" alt="AI-adagbecslés">
   <img src="docs/screenshots/10-statisztika-dark.png" width="200" alt="Statisztika">
 </p>
 
@@ -27,13 +27,19 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 - ✅ **Ellenőrzött tápértékek**: a külső találat nem kerül az adatbázisba; ellenőrzés után közös, ellenőrzött
   tételként menthető. Minden felvitt étel a szerver minden felhasználójának elérhető
 - 📷 **Vonalkód-olvasás** kamerával (a keresőben és az étel űrlapján)
-- 📒 Napló étkezésenként, kedvencek, legutóbbiak, másolás előző napról, víz, receptek
-- 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend
-- 📊 Statisztika (7/30/90 nap), heti AI-összefoglaló
+- 📏 **AI-adagbecslés** („1 vékony szelet”, „egy marék”) → gramm, egyedi egységként menthető; az alapadag a
+  megszokott adagod, darabos ételnél 1 db, egyébként 100 g
+- 📒 Napló étkezésenként, kedvencek, legutóbbiak, **mentett menük** (több tétel egyben), másolás bármelyik napról
+  (egész nap vagy egy étkezés), víz (egyéni mennyiséggel is), receptek
+- 🎯 Célok Mifflin–St Jeor alapján, testsúly-trend mozgóátlaggal, **adaptív TDEE** (a valós fenntartó kalória a
+  naplózott bevitelből és a súlytrendből)
+- 📊 Statisztika (7/30/90 nap): eltérés a céltól, mikrotápanyagok (rost, cukor, telített zsír, só), energia
+  étkezésenként, heti AI-összefoglaló
+- 🚩 **Hibás adat jelzése** ételenként; az admin a jelzéseket és a lehetséges duplikátumokat egy helyen kezeli
 - 📱 Telepíthető PWA (iOS-en is), **offline rögzítés automatikus szinkronnal**, világos/sötét téma
 - 💾 Export/import (CSV, JSON), teljes fióktörlés, napi automatikus mentés 14 napos megőrzéssel
-- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (szerkesztés, összevonás, tömeges
-  törlés, JSON import/export), AI-kulcs és -limitek (0 = korlátlan), költségek, mentések, frissítés
+- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (szerkesztés, duplikátumok összevonása,
+  hibajelzések, tömeges törlés, JSON import/export), AI-kulcs és -limitek (0 = korlátlan), költségek, mentések, frissítés
 
 ## Telepítés (Raspberry Pi / Debian / Ubuntu)
 

@@ -167,3 +167,78 @@ describe('admin: ételek szerkesztése és összevonása', () => {
     expect((await bela.send('POST', '/api/admin/foods/delete', { ids: [b.id] })).statusCode).toBe(403);
   });
 });
+
+describe('admin: duplikátumok és hibajelzések', () => {
+  it('a duplikált (régi) tételek csoportosítva listázódnak és egy kattintással összevonhatók', async () => {
+    const a = (await admin.send('POST', '/api/foods', food('Alma'))).json().food;
+    // a duplikáció-ellenőrzés előtti állapot: mégis létrehozva
+    const b = (await bela.send('POST', '/api/foods?duplikat=1', food('ALMA'))).json().food;
+    const c1 = (await admin.send('POST', '/api/foods', food('Keksz', '5998817211017'))).json().food;
+    const c2 = (await bela.send('POST', '/api/foods?duplikat=1', food('Kekszek', '5998817211017'))).json()
+      .food;
+    await log(bela, b.id, 2);
+    await bela.send('PUT', `/api/foods/${b.id}/favorite`, {});
+
+    expect((await bela.get('/api/admin/foods/duplicates')).statusCode).toBe(403);
+    const g = (await admin.get('/api/admin/foods/duplicates')).json().groups;
+    expect(g).toHaveLength(2);
+    const byName = g.find((x: { reason: string }) => x.reason === 'name');
+    expect(byName.foods.map((f: { id: string }) => f.id).sort()).toEqual([a.id, b.id].sort());
+    expect(byName.foods.find((f: { id: string }) => f.id === b.id).uses).toEqual({
+      entries: 2,
+      recipes: 0,
+      favorites: 1,
+    });
+    const byCode = g.find((x: { reason: string }) => x.reason === 'barcode');
+    expect(byCode.foods.map((f: { id: string }) => f.id).sort()).toEqual([c1.id, c2.id].sort());
+
+    // a hibajelzés is átkerül az összevonáskor
+    await bela.send('POST', `/api/foods/${b.id}/report`, { message: 'Duplikált tétel' });
+    const m = await admin.send('POST', '/api/admin/foods/merge', { targetId: a.id, sourceIds: [b.id] });
+    expect(m.json()).toEqual({ merged: 1, entries: 2 });
+    const rep = (await admin.get('/api/admin/reports')).json();
+    expect(rep.reports[0].food.id).toBe(a.id);
+    expect((await admin.get('/api/admin/foods/duplicates')).json().groups).toHaveLength(1);
+  });
+
+  it('hibajelzés: a felhasználó jelez, az admin lezárja', async () => {
+    const a = (await admin.send('POST', '/api/foods', food('Körte'))).json().food;
+    expect((await bela.send('POST', `/api/foods/${a.id}/report`, { message: 'x' })).statusCode).toBe(400);
+    const r = await bela.send('POST', `/api/foods/${a.id}/report`, {
+      message: 'A címkén 52 kcal szerepel',
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect((await bela.get('/api/admin/reports')).statusCode).toBe(403);
+    const list = (await admin.get('/api/admin/reports')).json();
+    expect(list.open).toBe(1);
+    expect(list.reports[0]).toMatchObject({
+      user: 'bela',
+      message: 'A címkén 52 kcal szerepel',
+      status: 'open',
+      food: { id: a.id, name: 'Körte' },
+    });
+    await admin.send('PATCH', `/api/admin/reports/${list.reports[0].id}`, { status: 'resolved' });
+    const after = (await admin.get('/api/admin/reports')).json();
+    expect(after).toMatchObject({ open: 0, reports: [] });
+    const all = (await admin.get('/api/admin/reports?status=all')).json();
+    expect(all.reports[0]).toMatchObject({ status: 'resolved' });
+    expect(all.reports[0].resolvedAt).toBeGreaterThan(0);
+  });
+
+  it('egyedi egység: a közös tétel meglévő egységét más nem írhatja felül', async () => {
+    const a = (await admin.send('POST', '/api/foods', food('Kifli'))).json().food;
+    const ok = await bela.send('POST', `/api/foods/${a.id}/units`, { unit: 'Szelet', grams: 20 });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(
+      ok
+        .json()
+        .food.units.map((u: { unit: string }) => u.unit)
+        .sort(),
+    ).toEqual(['db', 'szelet']);
+    const no = await bela.send('POST', `/api/foods/${a.id}/units`, { unit: 'db', grams: 10 });
+    expect(no.statusCode).toBe(409);
+    expect((await admin.send('POST', `/api/foods/${a.id}/units`, { unit: 'db', grams: 60 })).statusCode).toBe(
+      200,
+    );
+  });
+});

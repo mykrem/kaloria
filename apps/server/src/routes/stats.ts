@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { isValidISODate } from '@kaloria/shared';
+import { addDays, estimateTdee, isValidISODate } from '@kaloria/shared';
 import { bodyMetrics, goals, logEntries, mealTypes, waterLogs } from '../db/schema.js';
 import { badRequest } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
@@ -32,6 +32,7 @@ export async function statsRoutes(app: FastifyInstance) {
         fiber: sql<number>`round((sum(coalesce(${logEntries.fiber}, 0)))::numeric, 1)`.mapWith(Number),
         sugar: sql<number>`round((sum(coalesce(${logEntries.sugar}, 0)))::numeric, 1)`.mapWith(Number),
         salt: sql<number>`round((sum(coalesce(${logEntries.salt}, 0)))::numeric, 2)`.mapWith(Number),
+        satFat: sql<number>`round((sum(coalesce(${logEntries.satFat}, 0)))::numeric, 1)`.mapWith(Number),
         entries: sql<number>`count(*)`.mapWith(Number),
       })
       .from(logEntries)
@@ -70,6 +71,9 @@ export async function statsRoutes(app: FastifyInstance) {
       protein: g.protein,
       carbs: g.carbs,
       fat: g.fat,
+      fiber: g.fiber,
+      sugar: g.sugar,
+      salt: g.salt,
       waterMl: g.waterMl,
     }));
 
@@ -116,6 +120,41 @@ export async function statsRoutes(app: FastifyInstance) {
       .where(live)
       .groupBy(logEntries.source);
 
-    return { from, to, days, water, goals: goalList, weights, topFoods, byMeal, bySource };
+    // adaptív TDEE: mindig az utolsó 28 nap (a választott időszaktól függetlenül)
+    const tFrom = addDays(to, -27);
+    const tIntake = await db
+      .select({
+        date: logEntries.date,
+        kcal: sql<number>`sum(${logEntries.kcal})`.mapWith(Number),
+      })
+      .from(logEntries)
+      .where(
+        and(
+          eq(logEntries.userId, uid),
+          gte(logEntries.date, tFrom),
+          lte(logEntries.date, to),
+          isNull(logEntries.deletedAt),
+        ),
+      )
+      .groupBy(logEntries.date);
+    const tWeights = await db
+      .select({ date: bodyMetrics.date, weightKg: bodyMetrics.weightKg })
+      .from(bodyMetrics)
+      .where(
+        and(
+          eq(bodyMetrics.userId, uid),
+          gte(bodyMetrics.date, tFrom),
+          lte(bodyMetrics.date, to),
+          isNotNull(bodyMetrics.weightKg),
+          isNull(bodyMetrics.deletedAt),
+        ),
+      );
+    const tdee = estimateTdee(
+      tIntake,
+      tWeights.map((w) => ({ date: w.date, weightKg: w.weightKg! })),
+      28,
+    );
+
+    return { from, to, days, water, goals: goalList, weights, topFoods, byMeal, bySource, tdee };
   });
 }

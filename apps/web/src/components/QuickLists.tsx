@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AiStatus, FoodDto } from '@kaloria/shared';
+import type { AiStatus, FoodDto, TemplateDto } from '@kaloria/shared';
 import { api, errorMessage } from '../lib/api';
 import { useToast } from './toast';
 import { Clock, DatabaseZap, Heart, Mic, Plus, Sparkles, TrendingUp } from 'lucide-react';
 import { useFavorites, useRecent, useTop, type QuickItem } from '../lib/diary';
 import { Button, Card, Skeleton } from './ui';
 import { FoodRow } from './FoodRow';
+import { TemplateList } from './TemplateList';
 import { cn } from '../lib/cn';
 
 type Tab = 'top' | 'recent' | 'fav';
@@ -17,12 +18,15 @@ export function QuickLists({
   open,
   onQuickAdd,
   onAi,
+  onLogTemplate,
   addToDb = false,
 }: {
   open: (f: QuickItem['food'], last?: QuickItem['last']) => void;
   /** „+”: azonnali hozzáadás a legutóbbi (vagy alap) mennyiséggel */
   onQuickAdd?: (f: QuickItem['food'], last?: QuickItem['last']) => void;
   onAi?: () => void;
+  /** mentett menü rögzítése (ha meg van adva, a menük listája is látszik) */
+  onLogTemplate?: (t: TemplateDto) => Promise<void>;
   addToDb?: boolean;
 }) {
   const top = useTop();
@@ -47,6 +51,7 @@ export function QuickLists({
           <Mic className="h-5 w-5 opacity-80" aria-hidden />
         </button>
       )}
+      {onLogTemplate && <TemplateList onLog={onLogTemplate} />}
       <div className="flex gap-1 rounded-2xl bg-black/5 p-1 dark:bg-white/5" role="tablist">
         {(
           [

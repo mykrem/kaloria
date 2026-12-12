@@ -1,8 +1,10 @@
 import { useNavigate, useSearchParams } from 'react-router';
-import { todayISO, type LogEntryDto } from '@kaloria/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { todayISO, type DayDto, type LogEntryDto } from '@kaloria/shared';
 import { SearchPage } from './Search';
 import { QuickLists } from '../components/QuickLists';
-import { defaultMealId, useDay, useDeleteEntry, useSaveEntry, entryFromFood } from '../lib/diary';
+import { api } from '../lib/api';
+import { dayKey, defaultMealId, useDay, useDeleteEntry, useSaveEntry, entryFromFood } from '../lib/diary';
 import { useToast } from '../components/toast';
 import { date as fmtDate } from '../lib/format';
 import { parseISODate } from '@kaloria/shared';
@@ -21,6 +23,7 @@ export function AddFoodPage({ search = false }: { search?: boolean }) {
   const remove = useDeleteEntry();
   const nav = useNavigate();
   const toast = useToast();
+  const qc = useQueryClient();
   const meals = day.data?.meals.filter((m) => !m.archived) ?? [];
   const mealName = meals.find((m) => m.id === meal)?.name;
 
@@ -83,6 +86,15 @@ export function AddFoodPage({ search = false }: { search?: boolean }) {
           open={open}
           onQuickAdd={quick}
           onAi={() => nav(`/rogzites?datum=${date}${meal ? `&etkezes=${meal}` : ''}`)}
+          onLogTemplate={async (t) => {
+            const r = await api<{ logged: number; day: DayDto }>(`/templates/${t.id}/log`, {
+              body: { date, mealTypeId: meal },
+            });
+            qc.setQueryData(dayKey(date), r.day);
+            const where = mealName ? ` – ${mealName}` : '';
+            toast(`„${t.name}” hozzáadva (${r.logged} tétel)${where}`, 'success');
+            if (!search) nav(date === todayISO() ? '/' : `/?datum=${date}`);
+          }}
           addToDb={search}
         />
       )}

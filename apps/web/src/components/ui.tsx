@@ -218,6 +218,7 @@ export function Sheet({
   footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -236,12 +237,12 @@ export function Sheet({
         if (e.target === ref.current) onClose();
       }}
       className="m-0 mt-auto w-full max-w-none rounded-t-3xl bg-card p-0 text-ink shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-[2px] sm:m-auto sm:max-w-lg sm:rounded-3xl"
-      aria-labelledby="sheet-title"
+      aria-labelledby={titleId}
     >
       {open && (
         <div className="flex max-h-[88dvh] flex-col">
           <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-4">
-            <h2 id="sheet-title" className="text-lg font-semibold">
+            <h2 id={titleId} className="text-lg font-semibold">
               {title}
             </h2>
             <button

@@ -10,6 +10,7 @@ import {
   type LogEntryDto,
   type LogEntryInput,
   type Nutrients,
+  type TemplateDto,
 } from '@kaloria/shared';
 import { api } from './api';
 import { enqueue } from './outbox';
@@ -193,3 +194,14 @@ export function useFavorites() {
 }
 
 export const isToday = (d: string) => d === todayISO();
+
+export const templatesKey = ['templates'] as const;
+
+/** Mentett étkezések („menük”). */
+export function useTemplates() {
+  return useQuery({
+    queryKey: templatesKey,
+    queryFn: () => api<{ templates: TemplateDto[] }>('/templates').then((r) => r.templates),
+    staleTime: 60_000,
+  });
+}

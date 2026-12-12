@@ -29,6 +29,13 @@
       "when": 1797074799418,
       "tag": "0003_shared_no_ext_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797100021471,
+      "tag": "0004_meal_templates_reports",
+      "breakpoints": true
     }
   ]
 }
