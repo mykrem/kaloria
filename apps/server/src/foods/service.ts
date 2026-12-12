@@ -6,6 +6,7 @@ import type { OpenFoodFacts } from './off.js';
 import type { Usda } from './usda.js';
 import type { ExternalFood } from './types.js';
 import { LruCache } from '../lib/http.js';
+import { HttpError } from '../lib/errors.js';
 
 type FoodRow = typeof foods.$inferSelect;
 
@@ -280,6 +281,50 @@ export class FoodService {
     }
   }
 
+  /**
+   * Létező étel azonos névvel+márkával (kis-/nagybetű- és ékezetfüggetlenül: „alma” = „Alma” = „ALMA”)
+   * vagy azonos vonalkóddal. A receptek saját sora nem számít.
+   */
+  async findDuplicate(
+    input: Pick<FoodInput, 'name' | 'brand' | 'barcode'>,
+    exceptId?: string,
+  ): Promise<{ row: FoodRow; reason: 'name' | 'barcode' } | null> {
+    const norm = normalizeName(`${input.name} ${input.brand ?? ''}`);
+    const conds = [eq(foods.nameNorm, norm)];
+    if (input.barcode) conds.push(eq(foods.barcode, input.barcode));
+    const rows = await this.d.db
+      .select()
+      .from(foods)
+      .where(
+        and(
+          or(...conds),
+          sql`${foods.source} <> 'recipe'`,
+          exceptId ? sql`${foods.id} <> ${exceptId}` : undefined,
+        ),
+      )
+      .orderBy(desc(foods.verified), desc(foods.updatedAt))
+      .limit(5);
+    const byCode = input.barcode ? rows.find((r) => r.barcode === input.barcode) : undefined;
+    if (byCode) return { row: byCode, reason: 'barcode' };
+    const byName = rows.find((r) => r.nameNorm === norm);
+    return byName ? { row: byName, reason: 'name' } : null;
+  }
+
+  /** 409 `duplicate`, ha már van ilyen étel (a kliens felajánlja a meglévőt, vagy kérésre mégis létrehozza). */
+  async assertNoDuplicate(input: FoodInput, userId: string, exceptId?: string) {
+    const dup = await this.findDuplicate(input, exceptId);
+    if (!dup) return;
+    const food = (await this.toDto([dup.row], userId))[0]!;
+    throw new HttpError(
+      409,
+      'duplicate',
+      dup.reason === 'barcode'
+        ? `Ezzel a vonalkóddal már van étel: ${food.name}.`
+        : `Már van ilyen étel: ${food.name}${food.brand ? ` (${food.brand})` : ''}.`,
+      { food, reason: dup.reason },
+    );
+  }
+
   async create(input: FoodInput, userId: string): Promise<FoodDto> {
     const row = await this.d.db.transaction(async (tx) => {
       const r = (
@@ -504,6 +549,7 @@ export class FoodService {
     const exists = id ? await this.getRow(id) : undefined;
     if (exists && exists.source === 'recipe')
       throw new MergeError('Recepthez tartozó tétel nem írható felül.');
+    if (!exists) await this.assertNoDuplicate(input, adminId);
     const dto = exists
       ? await this.update(exists.id, input, adminId, true)
       : await this.create(input, adminId);

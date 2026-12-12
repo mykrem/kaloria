@@ -47,11 +47,10 @@ interface ImportResult {
   failed: { index: number; name: string | null; error: string }[];
   failedCount: number;
 }
-type Scope = 'verified' | 'ai' | 'external' | 'all';
+type Scope = 'verified' | 'ai' | 'all';
 const SCOPES: [Scope, string][] = [
   ['verified', 'Ellenőrzött'],
   ['ai', 'AI ételek'],
-  ['external', 'Nem ellenőrzött'],
   ['all', 'Mind'],
 ];
 

@@ -79,6 +79,12 @@ export const FoodInputSchema = NutrientsSchema.extend({
 });
 export type FoodInput = z.infer<typeof FoodInputSchema>;
 
+/** 409-es válasz részletei, ha már van ilyen étel (azonos név+márka kis-/nagybetűtől és ékezettől függetlenül, vagy azonos vonalkód) */
+export interface DuplicateDetails {
+  food: FoodDto;
+  reason: 'name' | 'barcode';
+}
+
 /** Admin: élelmiszer-adatbázis tömeges exportja/importja (JSON). */
 export const FOODS_EXPORT_FORMAT = 'kaloria-foods';
 export const FoodImportItemSchema = FoodInputSchema.extend({

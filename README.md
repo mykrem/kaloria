@@ -15,9 +15,11 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 - 🔐 **Jelszó nélküli belépés passkey-jel** (WebAuthn): több eszköz, 10 helyreállító kód; az első felhasználó
   az admin, utána meghívókóddal lehet regisztrálni
 - 🗣️ **Szöveges vagy diktált AI-rögzítés** [Groq](https://groq.com) modellel („reggelire 2 tojásos rántotta és
-  egy kakaós csiga”): a tételeket a helyi adatbázisból számolja, ami ott nincs, abból új AI-étel lesz
-- ✨ **Név alapú AI-étel** vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell) – elmentve,
-  legközelebb kereshető
+  egy kakaós csiga”): a tételeket a helyi adatbázisból számolja, a többi AI-becslésként csak a naplóba kerül
+- ✨ **Név alapú AI-étel** vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell) a „Hiányzik egy
+  étel?” részben – elmentve, legközelebb kereshető
+- 🧹 **Duplikáció-ellenőrzés**: azonos név+márka (kis-/nagybetű és ékezet nélkül) vagy vonalkód esetén
+  figyelmeztet, és felajánlja a meglévő ételt
 - 🏷️ **Tápérték beolvasása képről** (táblázat vagy szöveg) az étel felvitelénél és szerkesztésénél
 - 🔎 **Rétegzett keresés**: helyi adatbázis → Open Food Facts (v3 API) → USDA FoodData Central (magyar
   fordítással), a találatokból egy gombnyomással a naplóba; a vonalkódot csak akkor kérdezi a külső API-tól,

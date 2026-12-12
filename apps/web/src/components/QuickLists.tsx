@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AiStatus, FoodDto } from '@kaloria/shared';
+import { api, errorMessage } from '../lib/api';
+import { useToast } from './toast';
 import { Clock, DatabaseZap, Heart, Mic, Plus, Sparkles, TrendingUp } from 'lucide-react';
 import { useFavorites, useRecent, useTop, type QuickItem } from '../lib/diary';
-import { Card, Skeleton } from './ui';
+import { Button, Card, Skeleton } from './ui';
 import { FoodRow } from './FoodRow';
 import { cn } from '../lib/cn';
 
@@ -95,7 +99,8 @@ export function QuickLists({
             <div>
               <p className="font-medium">Hiányzik egy étel?</p>
               <p className="text-sm text-muted">
-                Add hozzá – a tápérték-táblázat képről is beolvasható. Mindenki megtalálja majd.
+                Add hozzá – a tápérték-táblázat képről is beolvasható. Általános, vonalkód nélküli ételhez
+                (pl. banán, natúr csirkemell) az AI is elkészíti. Mindenki megtalálja majd.
               </p>
             </div>
           </div>
@@ -105,8 +110,66 @@ export function QuickLists({
           >
             <Plus className="h-4 w-4" aria-hidden /> Új étel hozzáadása
           </Link>
+          <AiFoodGenerator onCreated={(f) => open(f, null)} />
         </Card>
       )}
     </div>
+  );
+}
+
+/** Név alapú AI-étel a „Hiányzik egy étel?” kártyán. Ha már van ilyen nevű (kis-/nagybetű, ékezet nélkül), azt nyitja meg. */
+function AiFoodGenerator({ onCreated }: { onCreated: (f: FoodDto) => void }) {
+  const status = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api<AiStatus>('/ai/status') });
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const qc = useQueryClient();
+  if (!status.data?.configured) return null;
+  async function submit() {
+    setBusy(true);
+    try {
+      const r = await api<{ food: FoodDto; existing: boolean }>('/foods/generate', {
+        body: { name: name.trim() },
+      });
+      toast(
+        r.existing ? `Már van ilyen étel: ${r.food.name}` : `AI-étel létrehozva: ${r.food.name}`,
+        'success',
+      );
+      setName('');
+      void qc.invalidateQueries({ queryKey: ['search'] });
+      void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
+      onCreated(r.food);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="flex gap-2 border-t border-line pt-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim().length >= 2) void submit();
+      }}
+    >
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Étel neve, pl. Banán"
+        aria-label="AI-étel neve"
+        maxLength={80}
+        className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-[16px] focus:border-brand-500 focus:outline-none"
+      />
+      <Button
+        type="submit"
+        variant="secondary"
+        icon={<Sparkles className="h-4 w-4 text-violet-600" />}
+        loading={busy}
+        disabled={name.trim().length < 2}
+      >
+        AI-étel
+      </Button>
+    </form>
   );
 }

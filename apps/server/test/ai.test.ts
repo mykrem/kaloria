@@ -203,7 +203,7 @@ describe('AI végpontok', () => {
     expect((await c.send('POST', '/api/ai/photo', { image: 'x'.repeat(200) })).statusCode).toBe(404);
   });
 
-  it('szöveges rögzítés: a helyi étel adatai, az ismeretlen tételből közös AI-étel lesz', async () => {
+  it('szöveges rögzítés: a helyi étel adatai, az ismeretlen tétel AI-becslés marad, nem mentjük', async () => {
     const cap: Captured[] = [];
     const c = await setup(
       undefined,
@@ -233,12 +233,9 @@ describe('AI végpontok', () => {
       kcal: 450,
       food: { id: local.id, verified: true },
     });
-    expect(b.origin).toBe('generated');
-    expect(b.food).toMatchObject({ name: 'Hasábburgonya', source: 'ai', verified: false });
-    const gen = (await c.get(`/api/foods/${b.food.id}`)).json().food;
-    expect(gen).toMatchObject({ kcal: 600, source: 'ai', shared: true });
-    // legközelebb kereshető
-    expect((await c.get('/api/foods/search?q=hasabburgonya&external=0')).json().items[0].id).toBe(b.food.id);
+    expect(b).toMatchObject({ origin: 'estimate', food: null, name: 'Hasábburgonya' });
+    // az adatbázisba nem került be
+    expect((await c.get('/api/foods/search?q=hasabburgonya&external=0')).json().items).toHaveLength(0);
     const req = cap[0]!;
     expect((req.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
       'meal_analysis',
@@ -274,7 +271,7 @@ describe('AI végpontok', () => {
     expect((cap[0]!.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
       'generic_food',
     );
-    const r2 = (await c.send('POST', '/api/foods/generate', { name: 'BANAN' })).json();
+    const r2 = (await c.send('POST', '/api/foods/generate', { name: 'BANÁN' })).json();
     expect(r2).toMatchObject({ existing: true, food: { id: r1.food.id } });
     expect(cap).toHaveLength(1);
     const list = (await c.get('/api/admin/foods?scope=ai')).json();

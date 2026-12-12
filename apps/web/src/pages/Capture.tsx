@@ -282,8 +282,8 @@ function MealResult({
         </div>
         <MacroLine n={total} />
         <p className="text-xs text-muted">
-          A helyi adatbázisban megtalált ételeket onnan számoljuk; az újakat AI-ételként elmentjük, így
-          legközelebb kereshetők. Ellenőrizd a mennyiségeket mentés előtt.
+          A helyi adatbázisban megtalált ételeket onnan számoljuk, a többi AI-becslés – ezek csak a naplóba
+          kerülnek, az ételadatbázisba nem. Ellenőrizd a mennyiségeket mentés előtt.
         </p>
       </Card>
       {analysis.warnings.length > 0 && (
@@ -345,10 +345,6 @@ function MealResult({
                       <Database className="h-3 w-3" aria-hidden />
                     )}
                     Adatbázisból
-                  </Badge>
-                ) : it.origin === 'generated' ? (
-                  <Badge tone="violet">
-                    <Sparkles className="h-3 w-3" aria-hidden /> Új AI-étel
                   </Badge>
                 ) : (
                   <Badge tone="violet">AI-becslés</Badge>

@@ -130,15 +130,18 @@ describe('admin: ételek szerkesztése és összevonása', () => {
       { ...ex.items[0], kcal: 52 },
       { name: 'Körte', kcal: 57, protein: 0.4, carbs: 15, fat: 0.1, source: 'off' },
       { name: '', kcal: -1 },
+      // duplikáció: „alma” = „Alma” (kis-/nagybetű) → nem jön létre
+      { name: 'alma', kcal: 50, protein: 0.3, carbs: 14, fat: 0.2, source: 'own' },
     ];
     const imp = (
       await admin.send('POST', '/api/admin/foods/import', { format: 'kaloria-foods', items })
     ).json();
-    expect(imp).toMatchObject({ created: 1, updated: 1, failedCount: 1 });
-    expect(imp.failed[0].index).toBe(2);
+    expect(imp).toMatchObject({ created: 1, updated: 1, failedCount: 2 });
+    expect(imp.failed.map((f: { index: number }) => f.index)).toEqual([2, 3]);
+    expect(imp.failed[1].error).toMatch(/Már van ilyen étel: Alma/);
     const alma = (await admin.get(`/api/foods/${a.id}`)).json().food;
     expect(alma).toMatchObject({ kcal: 52, verified: true, mine: false });
-    const list = (await admin.get('/api/admin/foods?scope=external')).json();
+    const list = (await admin.get('/api/admin/foods?scope=all&q=korte')).json();
     expect(list.items.map((i: { name: string }) => i.name)).toEqual(['Körte']);
     const korte = list.items[0];
     expect(korte).toMatchObject({ source: 'off', verified: false, owner: 'anna' });
@@ -149,7 +152,7 @@ describe('admin: ételek szerkesztése és összevonása', () => {
         await admin.send('POST', '/api/admin/foods/update', { ids: [korte.id], set: { verified: true } })
       ).json(),
     ).toEqual({ updated: 1 });
-    expect((await admin.get('/api/admin/foods?scope=external')).json().total).toBe(0);
+    expect((await admin.get('/api/admin/foods?scope=verified&q=korte')).json().total).toBe(1);
 
     // a receptben használt tétel nem törlődik
     const r = await bela.send('POST', '/api/recipes', {

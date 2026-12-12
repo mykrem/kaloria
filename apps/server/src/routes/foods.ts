@@ -87,6 +87,10 @@ export async function foodRoutes(app: FastifyInstance) {
 
   app.post('/api/foods', pre, async (req) => {
     const input = parse(FoodInputSchema, req.body);
+    // duplikáció: azonos név+márka (kis-/nagybetű, ékezet nélkül) vagy vonalkód → 409, kivéve ha a felhasználó
+    // a figyelmeztetés után mégis kéri (?duplikat=1)
+    const q = req.query as { duplikat?: string };
+    if (q.duplikat !== '1') await app.foods.assertNoDuplicate(input, req.user!.id);
     return { food: await app.foods.create(input, req.user!.id) };
   });
 

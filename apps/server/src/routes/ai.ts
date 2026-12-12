@@ -161,7 +161,7 @@ export async function aiRoutes(app: FastifyInstance) {
       schemaName: 'meal_analysis',
     });
     const checked = checkMeal(r.data);
-    // a tételeket a helyi adatbázisból számoljuk, ha megvannak; az újakat AI-ételként elmentjük
+    // a tételeket a helyi adatbázisból számoljuk, ha megvannak; a többi AI-becslés marad (nem mentjük)
     const items: TextItem[] = [];
     for (const it of checked.items) items.push(await toTextItem(it, req.user!.id));
     const analysis: TextAnalysis = { ...checked, items };
@@ -196,18 +196,8 @@ export async function aiRoutes(app: FastifyInstance) {
         origin: 'local',
       };
     }
-    if (it.grams <= 0) return { ...it, food: null, origin: 'estimate' };
-    const per100 = scaleNutrients(it, (100 / it.grams) * 100);
-    const basis = /^(ml|cl|dl|l)$/i.test(it.unit) ? 'ml' : 'g';
-    const units =
-      basis === 'g' && !/^(g|gramm|dkg|kg)$/i.test(it.unit) && it.amount > 0
-        ? [{ unit: it.unit.slice(0, 20), label: null, grams: Math.round((it.grams / it.amount) * 10) / 10 }]
-        : [];
-    const row = await app.foods.createAi(
-      { name: it.name, basis, ...per100, confidence: it.confidence, units },
-      userId,
-    );
-    return { ...it, food: foodRef(row), origin: 'generated' };
+    // nincs helyben: AI-becslés, csak a naplóba kerül (az adatbázisba nem)
+    return { ...it, food: null, origin: 'estimate' };
   }
 
   /**

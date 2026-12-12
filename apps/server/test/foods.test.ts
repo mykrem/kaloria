@@ -125,6 +125,32 @@ describe('élelmiszer API', () => {
     expect((await b.send('PUT', `/api/foods/${priv.id}`, manual)).statusCode).toBe(404);
   });
 
+  it('duplikáció: „alma” = „Alma” = „ÁLMA” (név+márka) vagy azonos vonalkód → 409; kérésre mégis létrehozható', async () => {
+    const alma = (
+      await c.send('POST', '/api/foods', { ...manual, name: 'Alma', barcode: '5998817311110' })
+    ).json().food;
+    for (const name of ['alma', 'ALMA', ' Álma ']) {
+      const r = await c.send('POST', '/api/foods', { ...manual, name });
+      expect(r.statusCode, name).toBe(409);
+      expect(r.json()).toMatchObject({
+        error: 'duplicate',
+        details: { reason: 'name', food: { id: alma.id } },
+      });
+    }
+    const byCode = await c.send('POST', '/api/foods', {
+      ...manual,
+      name: 'Más név',
+      barcode: '5998817311110',
+    });
+    expect(byCode.json()).toMatchObject({ error: 'duplicate', details: { reason: 'barcode' } });
+    // más márkával nem duplikáció
+    expect(
+      (await c.send('POST', '/api/foods', { ...manual, name: 'alma', brand: 'Kertész' })).statusCode,
+    ).toBe(200);
+    // figyelmeztetés után mégis
+    expect((await c.send('POST', '/api/foods?duplikat=1', { ...manual, name: 'alma' })).statusCode).toBe(200);
+  });
+
   it('vonalkód: OFF-ból lekérve, de nem mentjük; ellenőrzés után a helyi tétel jön, OFF-hívás nélkül', async () => {
     offFetch.mockResolvedValue(json(offProduct));
     const r1 = (await c.get('/api/foods/barcode/5998817311110')).json();

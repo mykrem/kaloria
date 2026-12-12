@@ -7,11 +7,12 @@ import {
   kcalFromMacros,
   NUTRIENT_KEYS,
   NUTRIENT_LABELS,
+  type DuplicateDetails,
   type FoodDto,
   type LabelAnalysis,
   type NutrientKey,
 } from '@kaloria/shared';
-import { api, errorMessage } from '../lib/api';
+import { api, ApiError, errorMessage } from '../lib/api';
 import { num, parseNum } from '../lib/format';
 import { Alert, Button, Card, Field, PageHeader, Spinner } from '../components/ui';
 import { useToast } from '../components/toast';
@@ -80,6 +81,12 @@ export function FoodFormPage({
     return v;
   });
   const [error, setError] = useState<string | null>(null);
+  /** már van ilyen étel (név+márka kis-/nagybetű és ékezet nélkül, vagy vonalkód): választás kell */
+  const [dup, setDup] = useState<(DuplicateDetails & { message: string }) | null>(null);
+  const dupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (dup) dupRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [dup]);
 
   useEffect(() => {
     const f = existing.data;
@@ -107,7 +114,7 @@ export function FoodFormPage({
   const mismatch = kcal !== null && calc > 0 && Math.abs(kcal - calc) / Math.max(kcal, calc) > 0.2;
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (force: boolean = false) => {
       const body = {
         name,
         brand: brand || null,
@@ -131,13 +138,17 @@ export function FoodFormPage({
       };
       const parsed = FoodInputSchema.safeParse(body);
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Hibás adatok');
-      const r = await api<{ food: FoodDto }>(editing ? `/foods/${id}` : '/foods', {
-        method: editing ? 'PUT' : 'POST',
-        body,
-      });
+      const r = await api<{ food: FoodDto }>(
+        editing ? `/foods/${id}` : force ? '/foods?duplikat=1' : '/foods',
+        {
+          method: editing ? 'PUT' : 'POST',
+          body,
+        },
+      );
       return r.food;
     },
     onSuccess: (f) => {
+      setDup(null);
       void qc.invalidateQueries({ queryKey: ['food'] });
       void qc.invalidateQueries({ queryKey: ['search'] });
       toast(editing ? 'Mentve' : 'Élelmiszer hozzáadva');
@@ -145,7 +156,11 @@ export function FoodFormPage({
       else if (params.get('vissza')?.startsWith('/admin')) nav(params.get('vissza')!, { replace: true });
       else nav(`/kereses?q=${encodeURIComponent(f.name)}&mutat=${f.id}`, { replace: true });
     },
-    onError: (e) => setError(errorMessage(e)),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'duplicate' && e.details)
+        return setDup({ ...(e.details as DuplicateDetails), message: e.message });
+      setError(errorMessage(e));
+    },
   });
 
   const del = useMutation({
@@ -197,7 +212,8 @@ export function FoodFormPage({
       onSubmit={(e) => {
         e.preventDefault();
         setError(null);
-        save.mutate();
+        setDup(null);
+        save.mutate(false);
       }}
     >
       {!prefill && <PageHeader title={editing ? 'Élelmiszer szerkesztése' : 'Új élelmiszer'} back />}
@@ -347,6 +363,37 @@ export function FoodFormPage({
         <Field label="Allergének" value={allergens} onChange={(e) => setAllergens(e.target.value)} />
       </Card>
 
+      {dup && (
+        <Alert tone="warn" title="Már van ilyen étel">
+          <div ref={dupRef} className="scroll-mb-28 space-y-3" data-testid="duplicate-warning">
+            <p>{dup.message} Használd a meglévőt, vagy ha tényleg másik ételről van szó, hozd létre mégis.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  onSaved
+                    ? onSaved(dup.food)
+                    : nav(`/kereses?q=${encodeURIComponent(dup.food.name)}&mutat=${dup.food.id}`, {
+                        replace: true,
+                      })
+                }
+              >
+                Meglévő megnyitása
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={save.isPending}
+                onClick={() => save.mutate(true)}
+              >
+                Mégis létrehozom
+              </Button>
+            </div>
+          </div>
+        </Alert>
+      )}
       <div className="flex gap-2">
         {editing && (
           <Button

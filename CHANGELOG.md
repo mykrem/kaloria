@@ -5,6 +5,21 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.3.0] – 2026-12-12
+
+### Új
+
+- Duplikáció-ellenőrzés minden új ételnél: azonos név+márka (kis-/nagybetűtől és ékezettől függetlenül,
+  pl. „alma” = „Alma” = „ÁLMA”) vagy azonos vonalkód esetén figyelmeztetés; a meglévő megnyitható, vagy
+  kérésre mégis létrehozható. A JSON-import a duplikált új tételeket kihagyja.
+- AI-étel létrehozása a „Hiányzik egy étel?” kártyán (névből, általános ételekhez).
+
+### Változott
+
+- A szöveges AI-rögzítés nem ment új ételt az adatbázisba: a helyben megtalált ételeket onnan számolja,
+  a többi AI-becslésként csak a naplóba kerül.
+- Az admin Ételadatbázisból kikerült a „Nem ellenőrzött” fül (fülek: Ellenőrzött, AI ételek, Mind).
+
 ## [2.2.2] – 2026-12-12
 
 ### Javítva

@@ -32,11 +32,11 @@ export type MealAnalysis = z.infer<typeof MealAnalysisSchema>;
 
 /**
  * A szöveges elemzés egy tétele a válaszban: ha a helyi adatbázisban van ilyen étel, onnan számolunk
- * (`origin: 'local'`); ha nincs, az AI-becslésből új AI-étel készül (`'generated'`), ami legközelebb kereshető.
+ * (`origin: 'local'`); ha nincs, AI-becslés marad (`'estimate'`), ami csak a naplóba kerül, az adatbázisba nem.
  */
 export interface TextItem extends AiItem {
   food: { id: string; name: string; basis: 'g' | 'ml'; source: string; verified: boolean } | null;
-  origin: 'local' | 'generated' | 'estimate';
+  origin: 'local' | 'estimate';
 }
 export interface TextAnalysis extends Omit<MealAnalysis, 'items'> {
   items: TextItem[];
