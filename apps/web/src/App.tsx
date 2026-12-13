@@ -8,6 +8,7 @@ import { RegisterPage } from './pages/auth/Register';
 import { RecoveryPage } from './pages/auth/Recovery';
 import { ProfilePage } from './pages/settings/Profile';
 import { PasskeysPage } from './pages/settings/Passkeys';
+import { WhatsNewPage } from './pages/settings/WhatsNew';
 import { FoodFormPage } from './pages/FoodForm';
 import { VerifyFoodPage } from './pages/VerifyFood';
 import { DiaryPage } from './pages/Diary';
@@ -135,6 +136,7 @@ const router = createBrowserRouter([
           { path: 'profil/adatok', element: <DataPage /> },
           { path: 'profil', element: <ProfilePage /> },
           { path: 'profil/passkeyek', element: <PasskeysPage /> },
+          { path: 'profil/ujdonsagok', element: <WhatsNewPage /> },
           {
             element: <RequireAdmin />,
             children: [

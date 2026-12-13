@@ -135,6 +135,15 @@ export const WeeklySummarySchema = z.object({
 });
 export type WeeklySummary = z.infer<typeof WeeklySummarySchema>;
 
+/** AI-duplikációvizsgálat: a ref a kérésben szereplő sorszám. */
+export const DedupeAiSchema = z.object({
+  duplicates: z
+    .array(z.object({ refs: z.array(z.number().int()).max(20), note: z.string().max(300) }))
+    .max(50),
+  issues: z.array(z.object({ ref: z.number().int(), note: z.string().max(300) })).max(80),
+});
+export type DedupeAi = z.infer<typeof DedupeAiSchema>;
+
 export const TranslationSchema = z.object({ english: z.string().max(200) });
 
 export interface AiStatus {

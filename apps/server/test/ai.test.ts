@@ -6,7 +6,13 @@ import { makeApp } from './helpers.js';
 import { Client, ORIGIN, register } from './client.js';
 import { VirtualAuthenticator } from './virtual-authenticator.js';
 import { parseJsonLoose, strictJsonSchema } from '../src/ai/groq.js';
-import { pieceUnits, withoutSize, withPreparationQuestion } from '../src/routes/ai.js';
+import {
+  pieceUnits,
+  samePreparation,
+  withoutSize,
+  withPreparationName,
+  withPreparationQuestion,
+} from '../src/routes/ai.js';
 import { cleanImage, sniffImage } from '../src/lib/image.js';
 
 // minimális JPEG: SOI, APP0 (JFIF), APP1 (Exif + GPS-szerű szöveg), COM, SOS, EOI
@@ -143,6 +149,15 @@ describe('AI-étel segédfüggvények', () => {
     expect(withPreparationQuestion('banán', [])).toEqual([]);
     const own = [{ question: 'Hogyan készült a hal?', options: ['sütve', 'főzve'] }];
     expect(withPreparationQuestion('lazac', own)).toEqual(own);
+  });
+  it('a nem nyers elkészítés a névbe kerül, hogy a nyers és a sült külön étel legyen', () => {
+    expect(withPreparationName('Csirkemell', 'roston sült')).toBe('Roston sült csirkemell');
+    expect(withPreparationName('Csirkemell', 'nyers')).toBe('Csirkemell');
+    expect(withPreparationName('Rántott csirkemell', 'panírozott, olajban sült')).toBe('Rántott csirkemell');
+    expect(withPreparationName('Rizs', 'főtt')).toBe('Főtt rizs');
+    expect(samePreparation('nyers', 'roston sült')).toBe(false);
+    expect(samePreparation(null, 'roston sült')).toBe(true);
+    expect(samePreparation('nyers', '')).toBe(true);
   });
   it('a méret nem kerül a névbe; darabos adagok kis / közepes / nagy', () => {
     expect(withoutSize('Nagy banán')).toBe('Banán');
@@ -304,6 +319,7 @@ describe('AI végpontok', () => {
     expect(q.statusCode, q.body).toBe(200);
     expect(q.json()).toEqual({
       existing: null,
+      variants: [],
       questions: [
         { question: 'Hogyan készült?', options: ['nyers', 'roston sült', 'panírozott, olajban sült'] },
         { question: 'Bőrrel?', options: ['bőr nélkül', 'bőrrel'] },
@@ -339,6 +355,132 @@ describe('AI végpontok', () => {
       })
     ).json();
     expect(dup).toMatchObject({ existing: true, food: { id: g.json().food.id } });
+  });
+
+  it('nyers után a sült csirkemell külön étel, saját tápértékkel (akkor is, ha az AI „Csirkemell”-nek nevezi)', async () => {
+    const cap: Captured[] = [];
+    const base = {
+      isFood: true,
+      name: 'Csirkemell',
+      basis: 'g',
+      sugar: 0,
+      satFat: 0.5,
+      fiber: 0,
+      salt: 0.2,
+      carbs: 0,
+      servingSize: null,
+      servingLabel: null,
+      pieceGrams: null,
+      pieceSmallGrams: null,
+      pieceLargeGrams: null,
+      confidence: 0.8,
+    };
+    let reply: Record<string, unknown> = { ...base, kcal: 110, protein: 23, fat: 1.5, preparation: 'nyers' };
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => reply),
+    );
+    const raw = (await c.send('POST', '/api/foods/generate', { name: 'csirkemell', answers: [] })).json();
+    expect(raw).toMatchObject({
+      existing: false,
+      food: { name: 'Csirkemell', kcal: 110, preparation: 'nyers' },
+    });
+    reply = { ...base, kcal: 165, protein: 31, fat: 3.6, preparation: 'roston sült' };
+    const grilled = (
+      await c.send('POST', '/api/foods/generate', {
+        name: 'csirkemell',
+        answers: [{ question: 'Hogyan készült?', answer: 'roston sült' }],
+      })
+    ).json();
+    expect(grilled).toMatchObject({
+      existing: false,
+      food: { name: 'Roston sült csirkemell', kcal: 165, preparation: 'roston sült' },
+    });
+    expect(grilled.food.id).not.toBe(raw.food.id);
+    expect(JSON.stringify(cap.at(-1)!.body!.messages)).toContain('roston / sütőben sült ≈ 165 kcal');
+    // újabb „csirkemell”: a meglévő változatokat sorolja fel, AI-hívás nélkül
+    const n = cap.length;
+    const v = (await c.send('POST', '/api/foods/generate/questions', { name: 'Csirkemell' })).json();
+    expect(v.variants.map((f: { name: string }) => f.name).sort()).toEqual([
+      'Csirkemell',
+      'Roston sült csirkemell',
+    ]);
+    expect(v.questions).toEqual([]);
+    expect(cap).toHaveLength(n);
+    // új változat kérésekor az AI megkapja a meglévőket
+    reply = { isFood: true, questions: [] };
+    await c.send('POST', '/api/foods/generate/questions', { name: 'csirkemell', force: true });
+    expect(JSON.stringify(cap.at(-1)!.body!.messages)).toContain('Roston sült csirkemell (roston sült)');
+    // soha nincs duplikátum: más néven, de azonos elkészítéssel és tápértékkel a meglévőt adja
+    reply = {
+      ...base,
+      name: 'Grillezett csirkemell',
+      kcal: 166,
+      protein: 31,
+      fat: 3.6,
+      preparation: 'roston sült',
+    };
+    const twin = (
+      await c.send('POST', '/api/foods/generate', {
+        name: 'csirkemell',
+        answers: [{ question: 'Hogyan készült?', answer: 'grillen' }],
+      })
+    ).json();
+    expect(twin).toMatchObject({ existing: true, food: { id: grilled.food.id } });
+  });
+
+  it('AI-duplikációvizsgálat: hasonló nevű csoportok, összevonható párok és gyanús értékek', async () => {
+    const cap: Captured[] = [];
+    let reply: unknown = { duplicates: [], issues: [] };
+    const c = await setup(
+      undefined,
+      mockGroq(cap, () => reply),
+    );
+    const mk = async (name: string, kcal: number, preparation: string) =>
+      (
+        await c.send('POST', '/api/foods', {
+          name,
+          basis: 'g',
+          kcal,
+          protein: 23,
+          carbs: 0,
+          sugar: 0,
+          fat: 1.5,
+          satFat: 0.4,
+          fiber: 0,
+          salt: 0.2,
+          preparation,
+          verified: false,
+          units: [],
+        })
+      ).json().food;
+    const a = await mk('Csirkemell', 110, 'nyers');
+    const b = await mk('Csirkemell filé', 112, 'nyers');
+    const s = await mk('Roston sült csirkemell', 110, 'roston sült');
+    await mk('Alma', 52, 'nyers');
+    const text = () => JSON.stringify(cap.at(-1)!.body!.messages);
+    // az AI a sorszámokra hivatkozik; kitaláljuk, melyik melyik
+    const ref = (name: string) => Number(new RegExp(`\\[(\\d+)\\] ${name} ·`).exec(text())![1]);
+    await c.send('POST', '/api/admin/foods/duplicates/ai', {});
+    expect(text()).toContain('Roston sült csirkemell');
+    expect(text()).not.toContain('Alma');
+    reply = {
+      duplicates: [
+        { refs: [ref('Csirkemell'), ref('Csirkemell filé'), 999], note: 'Ugyanaz a nyers csirkemell.' },
+      ],
+      issues: [{ ref: ref('Roston sült csirkemell'), note: 'Roston sült csirkemell ≈ 165 kcal / 100 g.' }],
+    };
+    const r = (await c.send('POST', '/api/admin/foods/duplicates/ai', {})).json();
+    expect(r.checked).toBe(3);
+    expect(r.groups).toHaveLength(1);
+    expect(r.groups[0]).toMatchObject({ reason: 'ai', note: 'Ugyanaz a nyers csirkemell.' });
+    expect(r.groups[0].foods.map((f: { id: string }) => f.id).sort()).toEqual([a.id, b.id].sort());
+    expect(r.issues).toEqual([
+      expect.objectContaining({
+        note: expect.stringContaining('165'),
+        food: expect.objectContaining({ id: s.id }),
+      }),
+    ]);
   });
 
   it('név alapú AI-étel: helyi találatnál nincs AI-hívás, újnál mentjük', async () => {

@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Combine, Flag, Pencil, X } from 'lucide-react';
-import { SOURCE_LABELS, type DuplicateGroup, type FoodReportDto } from '@kaloria/shared';
+import { AlertTriangle, Check, Combine, Flag, Pencil, Sparkles, X } from 'lucide-react';
+import {
+  SOURCE_LABELS,
+  type AiDuplicateReport,
+  type DuplicateFood,
+  type DuplicateGroup,
+  type FoodReportDto,
+} from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { date as fmtDate, num } from '../../lib/format';
 import { Badge, Button, Card } from '../../components/ui';
@@ -27,14 +33,35 @@ export function DuplicatesCard({ onMerged }: { onMerged: () => void }) {
   const merge = useMutation({
     mutationFn: (b: { targetId: string; sourceIds: string[] }) =>
       api<{ merged: number; entries: number }>('/admin/foods/merge', { body: b }),
-    onSuccess: (r) => {
+    onSuccess: (r, v) => {
       toast(`${r.merged} tétel összevonva, ${r.entries} naplóbejegyzés áthelyezve.`, 'success');
+      setAi((a) =>
+        a ? { ...a, groups: a.groups.filter((g) => !g.foods.some((f) => v.sourceIds.includes(f.id))) } : a,
+      );
       void qc.invalidateQueries({ queryKey: ['admin', 'duplicates'] });
       onMerged();
     },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
-  const groups = q.data ?? [];
+  const [ai, setAi] = useState<AiDuplicateReport | null>(null);
+  const aiCheck = useMutation({
+    mutationFn: () => api<AiDuplicateReport>('/admin/foods/duplicates/ai', { body: {} }),
+    onSuccess: (r) => {
+      setAi(r);
+      setOpen(true);
+      toast(
+        r.checked
+          ? `AI-vizsgálat: ${r.checked} tétel, ${r.groups.length} duplikátum-csoport, ${r.issues.length} gyanús érték`
+          : 'Nincs hasonló nevű, ellenőrizetlen tétel.',
+        'success',
+      );
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const base = q.data ?? [];
+  // ami már szerepel egy alap csoportban, az AI-csoportban nem ismételjük
+  const listed = new Set(base.flatMap((g) => g.foods.map((f) => f.id)));
+  const groups = [...base, ...(ai?.groups ?? []).filter((g) => !g.foods.some((f) => listed.has(f.id)))];
 
   async function doMerge(g: DuplicateGroup) {
     const targetId = keep[g.key] ?? g.foods[0]!.id;
@@ -63,12 +90,36 @@ export function DuplicatesCard({ onMerged }: { onMerged: () => void }) {
             {q.isLoading
               ? 'Keresés…'
               : groups.length
-                ? `${groups.length} csoport – azonos név (kis-/nagybetű, ékezet nélkül) vagy vonalkód`
+                ? `${groups.length} csoport – azonos név, vonalkód vagy tápérték${ai ? ', AI-vizsgálat' : ''}`
                 : 'Nincs duplikált tétel.'}
           </span>
         </span>
         {groups.length > 0 && <Badge tone="amber">{groups.length}</Badge>}
       </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<Sparkles className="h-4 w-4 text-violet-600" />}
+          loading={aiCheck.isPending}
+          onClick={() => aiCheck.mutate()}
+        >
+          AI-vizsgálat
+        </Button>
+        <span className="text-xs text-muted">
+          Hasonló nevű tételek: valódi duplikátumok és a nevükhöz nem illő tápértékek.
+        </span>
+      </div>
+      {open && ai && ai.issues.length > 0 && (
+        <div className="space-y-2" data-testid="ai-issues">
+          <p className="text-sm font-medium">Gyanús tápértékek</p>
+          <ul className="space-y-2">
+            {ai.issues.map((i) => (
+              <IssueRow key={i.food.id} food={i.food} note={i.note} />
+            ))}
+          </ul>
+        </div>
+      )}
       {open && groups.length > 0 && (
         <ul className="space-y-3">
           {groups.map((g) => {
@@ -76,9 +127,9 @@ export function DuplicatesCard({ onMerged }: { onMerged: () => void }) {
             return (
               <li key={g.key} className="space-y-2 rounded-2xl border border-line p-3">
                 <p className="text-xs font-medium text-muted">
-                  {g.reason === 'barcode' ? `Azonos vonalkód: ${g.key.slice(8)}` : 'Azonos név'} · válaszd ki,
-                  melyik maradjon
+                  {REASON[g.reason](g)} · válaszd ki, melyik maradjon
                 </p>
+                {g.note && <p className="text-sm">{g.note}</p>}
                 <fieldset className="space-y-1">
                   <legend className="sr-only">Megmaradó tétel</legend>
                   {g.foods.map((f) => (
@@ -133,6 +184,36 @@ export function DuplicatesCard({ onMerged }: { onMerged: () => void }) {
         </ul>
       )}
     </Card>
+  );
+}
+
+const REASON: Record<DuplicateGroup['reason'], (g: DuplicateGroup) => string> = {
+  barcode: (g) => `Azonos vonalkód: ${g.key.slice(8)}`,
+  name: () => 'Azonos név',
+  nutrients: () => 'Eltérő név, azonos tápérték – ha nem ugyanaz az étel, javítsd a hibásat',
+  ai: () => 'AI szerint ugyanaz',
+};
+
+function IssueRow({ food, note }: { food: DuplicateFood; note: string }) {
+  return (
+    <li className="flex items-start gap-3 rounded-2xl border border-line p-3 text-sm">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{food.name}</span>
+        <span className="block text-muted">
+          {num(food.kcal)} kcal / 100 {food.basis}
+          {food.preparation ? ` · ${food.preparation}` : ''} · {food.uses.entries} bejegyzés
+        </span>
+        <span className="block">{note}</span>
+      </span>
+      <Link
+        to={`/elelmiszer/${food.id}/szerkesztes`}
+        className="rounded-full p-1.5 text-muted hover:bg-black/5"
+        aria-label={`Szerkesztés: ${food.name}`}
+      >
+        <Pencil className="h-4 w-4" />
+      </Link>
+    </li>
   );
 }
 

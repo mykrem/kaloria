@@ -103,29 +103,31 @@ const mock = createServer((req, res) => {
         ? LABEL
         : name === 'generic_food'
           ? GENERIC
-          : name === 'food_questions'
-            ? {
-                isFood: true,
-                questions: [{ question: 'Hogyan eszed?', options: ['nyersen', 'szárítva', 'sütve'] }],
-              }
-            : name === 'portion_estimate'
+          : name === 'food_dedupe'
+            ? { duplicates: [], issues: [{ ref: 0, note: 'Próba: a tápérték nem illik a névhez.' }] }
+            : name === 'food_questions'
               ? {
-                  quantity: 64,
-                  perUnit: 32,
-                  count: 2,
-                  unit: 'szelet',
-                  confidence: 0.7,
-                  note: 'Átlagos szelet',
+                  isFood: true,
+                  questions: [{ question: 'Hogyan eszed?', options: ['nyersen', 'szárítva', 'sütve'] }],
                 }
-              : name === 'translation'
-                ? { english: 'food' }
-                : name === 'weekly_summary'
-                  ? {
-                      headline: 'Kiegyensúlyozott hét',
-                      highlights: ['Átlagosan a cél közelében maradtál.'],
-                      suggestions: ['Egyél több rostot.'],
-                    }
-                  : MEAL;
+              : name === 'portion_estimate'
+                ? {
+                    quantity: 64,
+                    perUnit: 32,
+                    count: 2,
+                    unit: 'szelet',
+                    confidence: 0.7,
+                    note: 'Átlagos szelet',
+                  }
+                : name === 'translation'
+                  ? { english: 'food' }
+                  : name === 'weekly_summary'
+                    ? {
+                        headline: 'Kiegyensúlyozott hét',
+                        highlights: ['Átlagosan a cél közelében maradtál.'],
+                        suggestions: ['Egyél több rostot.'],
+                      }
+                    : MEAL;
     res.end(
       JSON.stringify({
         choices: [

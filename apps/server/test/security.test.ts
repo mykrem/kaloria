@@ -65,6 +65,7 @@ describe('hozzáférés', () => {
     ['POST', `/api/foods/${crypto.randomUUID()}/report`],
     ['POST', `/api/foods/${crypto.randomUUID()}/units`],
     ['GET', '/api/admin/foods/duplicates'],
+    ['POST', '/api/admin/foods/duplicates/ai'],
     ['GET', '/api/admin/reports'],
     ['GET', '/api/admin/ai'],
     ['GET', '/api/admin/backups'],

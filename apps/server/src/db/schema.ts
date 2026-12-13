@@ -455,7 +455,7 @@ export const aiCalls = pgTable(
     id: id(),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     kind: text('kind', {
-      enum: ['photo', 'label', 'text', 'generate', 'portion', 'summary', 'translate', 'test'],
+      enum: ['photo', 'label', 'text', 'generate', 'portion', 'dedupe', 'summary', 'translate', 'test'],
     }).notNull(),
     model: text('model').notNull(),
     inputTokens: integer('input_tokens').notNull().default(0),

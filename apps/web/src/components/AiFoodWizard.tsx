@@ -10,13 +10,14 @@ import { cn } from '../lib/cn';
 type Question = FoodQuestions['questions'][number];
 type Phase =
   | { kind: 'loading' }
-  | { kind: 'existing'; food: FoodDto }
+  | { kind: 'variants'; foods: FoodDto[] }
   | { kind: 'questions'; questions: Question[] }
   | { kind: 'error'; message: string };
 
 /**
  * Interaktív AI-étel: előbb pontosító kérdések (elkészítés módja, méret, melyik rész…), a válaszokkal készül
- * el az étel. Ha már van ilyen nevű, felajánlja a meglévőt, vagy kérésre új változatot készít.
+ * el az étel. Ha már vannak változatai (pl. Csirkemell, Roston sült csirkemell), előbb ezeket mutatja: a keresett
+ * megnyitható, vagy kérésre új, még nem létező változat készül. Duplikátumot a szerver sem hoz létre.
  */
 export function AiFoodWizard({
   name,
@@ -39,11 +40,13 @@ export function AiFoodWizard({
     setAnswers({});
     setCustom({});
     try {
-      const r = await api<{ existing: FoodDto | null; questions: Question[] }>('/foods/generate/questions', {
-        body: { name: n, force },
-      });
+      const r = await api<{ existing: FoodDto | null; variants?: FoodDto[]; questions: Question[] }>(
+        '/foods/generate/questions',
+        { body: { name: n, force } },
+      );
       void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
-      if (r.existing) setPhase({ kind: 'existing', food: r.existing });
+      const variants = r.variants ?? (r.existing ? [r.existing] : []);
+      if (!force && variants.length) setPhase({ kind: 'variants', foods: variants });
       else setPhase({ kind: 'questions', questions: r.questions });
     } catch (e) {
       setPhase({ kind: 'error', message: errorMessage(e) });
@@ -95,15 +98,15 @@ export function AiFoodWizard({
           >
             Étel létrehozása
           </Button>
-        ) : phase.kind === 'existing' ? (
-          <div className="flex gap-2">
-            <Button variant="secondary" block onClick={() => name && void ask(name, true)}>
-              Másik változat
-            </Button>
-            <Button block onClick={() => onCreated(phase.food, true)}>
-              Megnyitás
-            </Button>
-          </div>
+        ) : phase.kind === 'variants' ? (
+          <Button
+            variant="secondary"
+            block
+            icon={<Sparkles className="h-4 w-4 text-violet-600" />}
+            onClick={() => name && void ask(name, true)}
+          >
+            Új változat létrehozása
+          </Button>
         ) : undefined
       }
     >
@@ -125,18 +128,36 @@ export function AiFoodWizard({
             </Button>
           </>
         )}
-        {phase.kind === 'existing' && (
+        {phase.kind === 'variants' && (
           <div className="space-y-2 text-sm">
-            <p>Már van ilyen étel az adatbázisban:</p>
-            <div className="rounded-2xl bg-surface p-3">
-              <p className="font-medium">{phase.food.name}</p>
-              <p className="text-muted">
-                {num(phase.food.kcal)} kcal / 100 {phase.food.basis}
-                {phase.food.preparation ? ` · ${phase.food.preparation}` : ''}
-              </p>
-            </div>
+            <p>Ezek a változatok már megvannak – ezek közül keresed valamelyiket?</p>
+            <ul className="space-y-1.5">
+              {phase.foods.map((f) => (
+                <li key={f.id}>
+                  <button
+                    type="button"
+                    onClick={() => onCreated(f, true)}
+                    aria-label={`Megnyitás: ${f.name}`}
+                    className="flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">
+                        {f.name}
+                        {f.brand ? <span className="font-normal text-muted"> · {f.brand}</span> : null}
+                      </span>
+                      <span className="block text-muted">
+                        {num(f.kcal)} kcal / 100 {f.basis}
+                        {f.preparation ? ` · ${f.preparation}` : ''}
+                      </span>
+                    </span>
+                    <span className="text-sm font-medium text-brand-700 dark:text-brand-300">Ez kell</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
             <p className="text-muted">
-              Ha másképp készült (pl. sütve, panírozva) vagy más a fajtája, kérj egy másik változatot.
+              Ha egyik sem az (pl. más az elkészítés módja), hozz létre új változatot – az AI a meglévőktől
+              eltérő részletekre kérdez rá.
             </p>
           </div>
         )}

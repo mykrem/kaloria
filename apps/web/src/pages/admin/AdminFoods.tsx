@@ -1,17 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  BadgeCheck,
-  Combine,
-  Download,
-  Pencil,
-  Search as SearchIcon,
-  Sparkles,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+import { BadgeCheck, Combine, Download, Pencil, Search as SearchIcon, Trash2, Upload, X } from 'lucide-react';
 import { SOURCE_LABELS, todayISO, type FoodSource, type FoodsExport } from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { num } from '../../lib/format';
@@ -19,7 +9,6 @@ import { cn } from '../../lib/cn';
 import { Alert, Badge, Button, Card, PageHeader, Sheet, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
 import { DuplicatesCard, ReportsCard } from './AdminFoodsExtras';
-import { AiFoodWizard } from '../../components/AiFoodWizard';
 
 interface AdminFood {
   id: string;
@@ -91,8 +80,6 @@ export function AdminFoodsPage() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<AdminFood[] | null>(null);
-  const [genName, setGenName] = useState('');
-  const [wizard, setWizard] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportResult | null>(null);
 
   const list = useQuery({
@@ -242,51 +229,6 @@ export function AdminFoodsPage() {
 
       <ReportsCard />
       <DuplicatesCard onMerged={refresh} />
-
-      {scope === 'ai' && (
-        <Card className="space-y-3">
-          <div>
-            <p className="font-medium">AI-étel generálása név alapján</p>
-            <p className="text-sm text-muted">
-              Vonalkód nélküli, általános ételekhez (pl. banán, csirkemell). Az AI előbb rákérdez az
-              elkészítés módjára, méretre stb.; az újat közös, nem ellenőrzött AI-ételként menti.
-            </p>
-          </div>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (genName.trim().length >= 2) setWizard(genName.trim());
-            }}
-          >
-            <input
-              value={genName}
-              onChange={(e) => setGenName(e.target.value)}
-              placeholder="Pl. Banán"
-              aria-label="Étel neve"
-              maxLength={80}
-              className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-[16px] focus:border-brand-500 focus:outline-none"
-            />
-            <Button
-              type="submit"
-              icon={<Sparkles className="h-4 w-4" />}
-              disabled={genName.trim().length < 2}
-            >
-              Generálás
-            </Button>
-          </form>
-          <AiFoodWizard
-            name={wizard}
-            onClose={() => setWizard(null)}
-            onCreated={(f, existing) => {
-              setWizard(null);
-              setGenName('');
-              toast(existing ? `Már van ilyen: ${f.name}` : `AI-étel létrehozva: ${f.name}`, 'success');
-              void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
-            }}
-          />
-        </Card>
-      )}
 
       <Card className="space-y-3 p-0" data-testid="admin-foods">
         <div className="space-y-2 px-4 pt-4">

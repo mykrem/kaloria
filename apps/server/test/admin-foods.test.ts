@@ -200,6 +200,15 @@ describe('admin: duplikátumok és hibajelzések', () => {
     const rep = (await admin.get('/api/admin/reports')).json();
     expect(rep.reports[0].food.id).toBe(a.id);
     expect((await admin.get('/api/admin/foods/duplicates')).json().groups).toHaveLength(1);
+
+    // eltérő név, azonos tápérték (pl. a sült változat a nyers értékeivel) → külön csoport
+    const raw = (await bela.send('POST', '/api/foods', { ...food('Pulykamell'), kcal: 104 })).json().food;
+    const fried = (await bela.send('POST', '/api/foods', { ...food('Sült pulykamell'), kcal: 104 })).json()
+      .food;
+    await bela.send('POST', '/api/foods', { ...food('Főtt pulykamell'), kcal: 140 });
+    const groups = (await admin.get('/api/admin/foods/duplicates')).json().groups;
+    const nut = groups.find((x: { reason: string }) => x.reason === 'nutrients');
+    expect(nut.foods.map((f: { id: string }) => f.id)).toEqual([raw.id, fried.id]);
   });
 
   it('hibajelzés: a felhasználó jelez, az admin lezárja', async () => {

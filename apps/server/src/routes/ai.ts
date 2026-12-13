@@ -59,7 +59,14 @@ const GENERIC_SYSTEM =
   'nyers, tedd a névbe is (pl. „Főtt rizs”, „Rántott csirkemell”). A preparation MINDIG legyen kitöltve: ' +
   'az elkészítés módja röviden, kisbetűvel – pl. „nyers”, „főtt”, „párolt”, „roston sült”, „sütőben sült”, ' +
   '„olajban sült”, „panírozott, olajban sült”, „füstölt”, „szárított”; feldolgozott, kész ételnél a ' +
-  'jellemző (pl. „sütőben sült, kenyér”). A tápérték ehhez az állapothoz tartozzon. Ha darabonként szokás enni (pl. banán, tojás, alma, ' +
+  'jellemző (pl. „sütőben sült, kenyér”). A tápérték PONTOSAN ehhez az állapothoz, a KÉSZ étel 100 g-jára ' +
+  'tartozzon, ne a nyers alapanyagéra. Sütéskor, grillezéskor a hús, hal vizet veszít, ezért 100 g-ra ' +
+  'vetítve a kcal és a fehérje kb. 30–45%-kal magasabb a nyersnél; olajban sütés, panírozás zsírt (és ' +
+  'szénhidrátot) ad; főzéskor a rizs, tészta, hüvelyes, gabona vizet vesz fel, így 100 g-ra sokkal ' +
+  'kevesebb. Viszonyítás (100 g): csirkemell nyers ≈ 110 kcal / 23 g fehérje / 1,5 g zsír, főtt ≈ 150 kcal ' +
+  '/ 30 g, roston / sütőben sült ≈ 165 kcal / 31 g / 3,6 g zsír, rántott ≈ 240 kcal / 24 g / 12 g zsír / ' +
+  '10 g szénhidrát; rizs nyers ≈ 350 kcal, főtt ≈ 130 kcal; burgonya nyers ≈ 77 kcal, főtt ≈ 80 kcal, ' +
+  'hasábburgonya ≈ 300 kcal. Ha darabonként szokás enni (pl. banán, tojás, alma, ' +
   'zsemle), a pieceGrams egy közepes, a pieceSmallGrams egy kis, a pieceLargeGrams egy nagy darab tömege ' +
   'GRAMMBAN (banán ≈ 90 / 120 / 150), servingSize=null. A méret sosem kerül a névbe (nem „Nagy banán”, ' +
   'hanem „Banán”): a tápérték 100 g-ra azonos, a méretet az adagok kezelik. Ha nem darabos ' +
@@ -123,6 +130,30 @@ export function withPreparationQuestion(name: string, qs: { question: string; op
     },
     ...qs,
   ];
+}
+
+const RAW = /^(nyers|)$/u;
+const PREP_IN_NAME =
+  /rántott|sült|sütve|főtt|főzve|párolt|grill|roston|panír|füstölt|szárított|pirított|buggyantott/iu;
+
+/** A meglévő étel elkészítése egyezik-e az újéval (a meglévőnél hiányzó = ismeretlen, a régi AI-ételek). */
+export function samePreparation(existing: string | null | undefined, wanted: string | null | undefined) {
+  const x = (existing ?? '').trim().toLowerCase();
+  const y = (wanted ?? '').trim().toLowerCase();
+  return !x || x === y || (RAW.test(x) && RAW.test(y));
+}
+
+/**
+ * Nem nyers elkészítésnél a név tartalmazza a módot („Csirkemell” + roston sült → „Roston sült csirkemell”),
+ * hogy a nyers és a sült változat külön étel legyen.
+ */
+export function withPreparationName(name: string, preparation: string | null) {
+  const p = (preparation ?? '').trim().toLowerCase();
+  if (RAW.test(p) || PREP_IN_NAME.test(name)) return name;
+  const n = name.toLowerCase();
+  const words = p.split(/[\s,/]+/u).filter((w) => w.length >= 4);
+  if (words.some((w) => n.includes(w.slice(0, -1)))) return name;
+  return `${p.charAt(0).toLocaleUpperCase('hu')}${p.slice(1)} ${n}`;
 }
 
 /** A méret nem része a névnek („Nagy banán” → „Banán”): a darabméretek adagként szerepelnek. */
@@ -293,15 +324,19 @@ export async function aiRoutes(app: FastifyInstance) {
       req.body,
     );
     const uid = req.user!.id;
-    if (!force) {
-      const existing = await app.foods.findByName(name, uid);
-      if (existing) return { existing: (await app.foods.toDto([existing], uid))[0], questions: [] };
-    }
+    // a meglévő változatok: előbb ezeket ajánljuk fel (ezt keresed?), duplikátumot nem hozunk létre
+    const rows = await app.foods.variants(name, uid);
+    const variants = await app.foods.toDto(rows, uid);
+    if (!force && variants.length) return { existing: variants[0], variants, questions: [] };
+    const known = variants.length
+      ? `\nMár létező változatok (ezeket NE kínáld fel újra, a kérdések az eltérést pontosítsák):\n` +
+        variants.map((v) => `- ${v.name}${v.preparation ? ` (${v.preparation})` : ''}`).join('\n')
+      : '';
     const r = await llm.call({
       kind: 'generate',
       userId: uid,
       system: QUESTIONS_SYSTEM,
-      text: `Élelmiszer neve: """${name}"""`,
+      text: `Élelmiszer neve: """${name}"""${known}`,
       schema: FoodQuestionsSchema,
       schemaName: 'food_questions',
       maxOutputTokens: 800,
@@ -314,7 +349,7 @@ export async function aiRoutes(app: FastifyInstance) {
         .map((q) => ({ question: q.question.trim(), options: [...new Set(q.options.map((o) => o.trim()))] }))
         .filter((q) => q.question && q.options.length >= 2),
     ).slice(0, 4);
-    return { existing: null, questions };
+    return { existing: null, variants, questions };
   });
 
   app.post('/api/foods/generate', { ...pre, config: aiLimit }, async (req) => {
@@ -339,14 +374,28 @@ export async function aiRoutes(app: FastifyInstance) {
       text: `Élelmiszer neve: """${name}"""${clarified}`,
       schema: GenericFoodSchema,
       schemaName: 'generic_food',
-      maxOutputTokens: 1200,
-      reasoning: 'low',
+      maxOutputTokens: 1500,
+      reasoning: 'medium',
     });
     const g = r.data;
     if (!g.isFood || !g.name.trim()) throw badRequest(`A(z) „${name}” nem ismerhető fel ételként.`);
-    g.name = withoutSize(g.name);
+    const preparation = g.preparation.trim().toLowerCase() || null;
+    g.name = withPreparationName(withoutSize(g.name), preparation);
+    // azonos nevű ÉS azonos elkészítésű meglévő étel → azt adjuk (a nyers ne „nyelje el” a sültet)
     const again = await app.foods.findByName(g.name, uid);
-    if (again) return { food: (await app.foods.toDto([again], uid))[0], existing: true };
+    if (again && samePreparation(again.preparation, preparation))
+      return { food: (await app.foods.toDto([again], uid))[0], existing: true };
+    if (again) g.name = `${g.name} (${preparation})`;
+    // soha ne legyen duplikátum: azonos elkészítésű, (közel) azonos tápértékű meglévő változat → azt adjuk
+    const twin = (await app.foods.variants(name, uid, 30)).find(
+      (v) =>
+        (v.preparation ?? '').toLowerCase() === (preparation ?? '') &&
+        v.basis === g.basis &&
+        Math.abs(v.kcal - g.kcal) <= Math.max(3, v.kcal * 0.05) &&
+        Math.abs(v.protein - g.protein) <= Math.max(1, v.protein * 0.1) &&
+        Math.abs(v.fat - g.fat) <= Math.max(1, v.fat * 0.15),
+    );
+    if (twin) return { food: (await app.foods.toDto([twin], uid))[0], existing: true };
     const piece = Boolean(g.pieceGrams && g.pieceGrams >= 2);
     const row = await app.foods.createAi(
       {
@@ -363,7 +412,7 @@ export async function aiRoutes(app: FastifyInstance) {
         // alapadag: darabos ételnél 1 db, különben 100 g/ml (a túl kicsi „adag” valójában darabszám volt)
         servingSize: !piece && g.servingSize && g.servingSize >= 20 ? g.servingSize : null,
         servingLabel: !piece && g.servingSize && g.servingSize >= 20 ? g.servingLabel || null : null,
-        preparation: g.preparation.trim().toLowerCase() || null,
+        preparation,
         confidence: Math.min(g.confidence, 0.75),
         units: piece ? pieceUnits(g.pieceGrams!, g.pieceSmallGrams, g.pieceLargeGrams) : [],
       },

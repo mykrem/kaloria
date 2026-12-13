@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Database,
   Fingerprint,
+  Gift,
   LogOut,
   Scale,
   ShieldCheck,
@@ -18,17 +19,20 @@ import { Badge, Card, PageHeader, Section } from '../../components/ui';
 import { AiSettings, aiSettingsVisible } from './AiSettings';
 import { InstallCard } from '../../pwa';
 import { clearOutbox } from '../../lib/outbox';
+import { CHANGELOG, hasUnseenNews } from './WhatsNew';
 
 export function Row({
   to,
   icon,
   title,
   subtitle,
+  badge,
 }: {
   to: string;
   icon: ReactNode;
   title: string;
   subtitle?: string;
+  badge?: ReactNode;
 }) {
   return (
     <Link
@@ -40,6 +44,7 @@ export function Row({
         <span className="block font-medium">{title}</span>
         {subtitle && <span className="block text-sm text-muted">{subtitle}</span>}
       </span>
+      {badge}
       <ChevronRight className="h-5 w-5 text-muted" aria-hidden />
     </Link>
   );
@@ -79,6 +84,13 @@ export function ProfilePage() {
         />
         <Row to="/testsuly" icon={<Scale className="h-5 w-5" />} title="Testsúly és méretek" />
         <Row to="/receptek" icon={<ChefHat className="h-5 w-5" />} title="Receptek" />
+        <Row
+          to="/profil/ujdonsagok"
+          icon={<Gift className="h-5 w-5" />}
+          title="Újdonságok"
+          subtitle={CHANGELOG[0] ? `Legutóbbi: ${CHANGELOG[0].version}` : 'Változásnapló'}
+          badge={hasUnseenNews() ? <Badge tone="brand">új</Badge> : undefined}
+        />
       </Card>
 
       <Card className="divide-y divide-line overflow-hidden p-0">

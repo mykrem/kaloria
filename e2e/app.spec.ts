@@ -364,8 +364,9 @@ test('szöveges AI-rögzítés (mock Groq): becslés naplóba, adatbázisba nem;
   await page.getByLabel('AI-étel neve').fill('BANÁN');
   await page.getByRole('button', { name: 'AI-étel', exact: true }).click();
   const wiz2 = page.getByRole('dialog', { name: 'AI-étel: BANÁN' });
-  await expect(wiz2.getByText('Már van ilyen étel az adatbázisban:')).toBeVisible();
-  await wiz2.getByRole('button', { name: 'Megnyitás' }).click();
+  await expect(wiz2.getByText('Ezek a változatok már megvannak', { exact: false })).toBeVisible();
+  await expect(wiz2.getByRole('button', { name: 'Új változat létrehozása' })).toBeVisible();
+  await wiz2.getByRole('button', { name: 'Megnyitás: Banán' }).click();
   await expect(page.getByText('Meglévő étel: Banán')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Banán' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -500,6 +501,21 @@ test('statisztika és heti AI-összefoglaló (mock Groq)', async () => {
   await snap(page, '10-statisztika');
 });
 
+test('profil: újdonságok a változásnaplóból', async () => {
+  const { page } = s;
+  await page.goto('/profil');
+  const row = page.getByRole('link', { name: /Újdonságok/ });
+  await expect(row).toContainText('új');
+  await row.click();
+  await expect(page.getByRole('heading', { name: 'Újdonságok' })).toBeVisible();
+  const latest = page.locator('[data-testid^="whatsnew-"]').first();
+  await expect(latest.getByRole('heading', { level: 2 })).toHaveText(/^\d+\.\d+\.\d+$/);
+  await expect(latest.getByRole('heading', { name: 'Új', exact: true })).toBeVisible();
+  await snap(page, '15-ujdonsagok');
+  await page.goto('/profil');
+  await expect(page.getByRole('link', { name: /Újdonságok/ })).not.toContainText('új');
+});
+
 test('admin: mentés készítése; adatexport', async () => {
   const { page } = s;
   await page.goto('/admin');
@@ -551,6 +567,8 @@ test('admin: mentés készítése; adatexport', async () => {
   await page.getByTestId('reports-card').getByRole('button', { name: 'Javítva' }).click();
   await expect(page.getByTestId('reports-card')).toContainText('Nincs nyitott jelzés.');
   await expect(page.getByTestId('duplicates-card')).toBeVisible();
+  await page.getByRole('button', { name: 'AI-vizsgálat' }).click();
+  await expect(page.getByTestId('duplicates-card')).toContainText('tápérték, AI-vizsgálat');
   // AI-ételek külön fülön; csak az ellenőrzésre várók szűrővel
   await page.getByRole('tab', { name: 'AI ételek' }).click();
   await page.getByRole('checkbox', { name: 'Csak az ellenőrzésre várók' }).check();

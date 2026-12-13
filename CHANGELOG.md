@@ -5,6 +5,33 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.6.0] – 2026-12-13
+
+### Új
+
+- Profil → Újdonságok: a változásnapló verziónként, minden felhasználónak; új verzió után „új” jelzés.
+- AI-étel: ha már vannak változatai (pl. „csirkemell” → Csirkemell, Roston sült csirkemell…), a varázsló
+  előbb ezeket sorolja fel – a keresett megnyitható, vagy „Új változat létrehozása”. Új változatnál az AI
+  ismeri a meglévőket, és az eltérésre kérdez. Duplikátum nem jön létre: azonos elkészítésű, közel azonos
+  tápértékű meglévő változatnál azt adja vissza.
+- Duplikáció-figyelő: az eltérő nevű, de azonos tápértékű tételeket is csoportosítja (pl. a sült változat
+  a nyers értékeivel).
+- „AI-vizsgálat” a duplikáció-figyelőben: a hasonló nevű tételeket az AI nézi át – jelzi a valódi,
+  összevonható duplikátumokat és a nevükhöz / elkészítésükhöz nem illő tápértékeket (javasolt értékkel).
+
+### Módosítva
+
+- Az admin Ételadatbázisból kikerült az AI-étel generálása; AI-ételt a keresőoldalon lehet létrehozni.
+
+### Javítva
+
+- AI-étel: ha a nyers változat már megvolt, a sült (főtt, rántott…) változatra is a nyers tápértéket adta,
+  mert az AI ugyanazon a néven („Csirkemell”) adta vissza, és a meglévőt kaptuk. Most a nem nyers elkészítés
+  a névbe kerül („Roston sült csirkemell”), és meglévő ételt csak azonos elkészítésnél ad vissza.
+- Pontosabb tápérték az elkészített formákra: a prompt viszonyítási értékeket kap (pl. csirkemell nyers
+  ≈ 110, roston sült ≈ 165, rántott ≈ 240 kcal / 100 g; rizs nyers ≈ 350, főtt ≈ 130 kcal), és
+  alaposabban gondolkodik.
+
 ## [2.5.0] – 2026-12-13
 
 ### Új

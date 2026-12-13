@@ -37,8 +37,9 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
   étkezésenként, heti AI-összefoglaló
 - 🚩 **Hibás adat jelzése** ételenként; az admin a jelzéseket és a lehetséges duplikátumokat egy helyen kezeli
 - 📱 Telepíthető PWA (iOS-en is), **offline rögzítés automatikus szinkronnal**, világos/sötét téma
+- 🎁 **Újdonságok** a profilban: a változásnapló verziónként, új verzió után jelzéssel
 - 💾 Export/import (CSV, JSON), teljes fióktörlés, napi automatikus mentés 14 napos megőrzéssel
-- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (felhasználói / AI ételek, ellenőrzésre várók, szerkesztés, duplikátumok összevonása,
+- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (felhasználói / AI ételek, ellenőrzésre várók, szerkesztés, duplikátumok – AI-vizsgálattal is – összevonása,
   hibajelzések, tömeges törlés, JSON import/export), AI-kulcs és -limitek (0 = korlátlan), költségek, mentések, frissítés
 
 ## Telepítés (Raspberry Pi / Debian / Ubuntu)

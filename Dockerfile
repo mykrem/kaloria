@@ -14,7 +14,7 @@ COPY apps/web/package.json apps/web/
 # A better-sqlite3 előre fordított binárist hoz (linux-arm64/x64), így nem kell C++ fordító.
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund \
  && npm rebuild esbuild
-COPY tsconfig.base.json ./
+COPY tsconfig.base.json CHANGELOG.md ./
 COPY packages packages
 COPY apps apps
 ARG APP_VERSION=0.0.0-dev

@@ -150,8 +150,18 @@ export interface FoodReportDto {
 }
 
 /** Admin: lehetséges duplikátumok egy csoportja (azonos normalizált név+márka vagy vonalkód). */
+export type DuplicateFood = FoodDto & { uses: { entries: number; recipes: number; favorites: number } };
 export interface DuplicateGroup {
   key: string;
-  reason: 'name' | 'barcode';
-  foods: (FoodDto & { uses: { entries: number; recipes: number; favorites: number } })[];
+  /** name/barcode: azonos név / vonalkód; nutrients: eltérő név, azonos tápérték; ai: az AI-vizsgálat szerint */
+  reason: 'name' | 'barcode' | 'nutrients' | 'ai';
+  /** az AI indoklása */
+  note?: string;
+  foods: DuplicateFood[];
+}
+/** AI-duplikációvizsgálat eredménye: összevonható csoportok + gyanús tápértékű tételek. */
+export interface AiDuplicateReport {
+  groups: DuplicateGroup[];
+  issues: { food: DuplicateFood; note: string }[];
+  checked: number;
 }

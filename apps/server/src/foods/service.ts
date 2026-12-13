@@ -513,6 +513,25 @@ export class FoodService {
    * Név szerinti pontos egyezés a helyi adatbázisban (ékezet- és kisbetű-független): az ellenőrzött tétel
    * előnyben, aztán az AI-étel, aztán a többi. A szöveges rögzítés és az AI-generálás ezt nézi meg először.
    */
+  /**
+   * Egy étel meglévő változatai: azok a (nem recept) tételek, amelyek nevében a keresett név minden szava
+   * benne van (pl. „csirkemell” → Csirkemell, Roston sült csirkemell, Rántott csirkemell).
+   */
+  async variants(name: string, userId: string, limit = 12): Promise<FoodRow[]> {
+    const words = normalizeName(name)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3);
+    if (words.length === 0) return [];
+    const cands = await this.searchLocal(name, userId, 60);
+    return cands
+      .filter((r) => r.source !== 'recipe')
+      .filter((r) => {
+        const n = normalizeName(`${r.name} ${r.brand ?? ''}`);
+        return words.every((w) => n.includes(w));
+      })
+      .slice(0, limit);
+  }
+
   async findByName(name: string, userId: string): Promise<FoodRow | null> {
     const norm = normalizeName(name);
     if (!norm) return null;
