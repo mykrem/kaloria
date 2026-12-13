@@ -58,11 +58,36 @@ export const GenericFoodSchema = z.object({
   /** egy jellemző adag tömege g-ban / ml-ben (NEM darabszám); darabos ételnél null */
   servingSize: z.number().min(0).max(10_000).nullable(),
   servingLabel: z.string().max(60).nullable(),
+  /** elkészítés módja röviden (nyers, főtt, roston sült, panírozott, olajban sült…) – erre vonatkozik a tápérték */
+  preparation: z.string().max(120),
   /** 1 közepes darab tömege g-ban, ha darabonként szokás enni (pl. banán, tojás, alma); különben null */
   pieceGrams: z.number().min(0).max(5000).nullable(),
+  /** kis és nagy darab tömege g-ban (darabos ételnél), különben null – egy étel, három adagmérettel */
+  pieceSmallGrams: z.number().min(0).max(5000).nullable(),
+  pieceLargeGrams: z.number().min(0).max(5000).nullable(),
   confidence: z.number().min(0).max(1),
 });
 export type GenericFood = z.infer<typeof GenericFoodSchema>;
+
+/** AI-étel pontosító kérdései (elkészítés módja, darabméret, melyik rész, zsírtartalom…). */
+export const FoodQuestionsSchema = z.object({
+  isFood: z.boolean(),
+  questions: z
+    .array(
+      z.object({
+        question: z.string().min(1).max(160),
+        /** 2–6 rövid válaszlehetőség */
+        options: z.array(z.string().min(1).max(60)).max(6),
+      }),
+    )
+    .max(4),
+});
+export type FoodQuestions = z.infer<typeof FoodQuestionsSchema>;
+
+export const FoodAnswersSchema = z
+  .array(z.object({ question: z.string().trim().min(1).max(160), answer: z.string().trim().min(1).max(120) }))
+  .max(6);
+export type FoodAnswers = z.infer<typeof FoodAnswersSchema>;
 
 /** AI-adagbecslés: egy szöveges adagleírás (pl. „1 szelet”, „egy marék”) tömege az étel bázisegységében. */
 export const PortionEstimateSchema = z.object({

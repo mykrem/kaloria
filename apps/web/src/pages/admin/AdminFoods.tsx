@@ -12,13 +12,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SOURCE_LABELS, todayISO, type FoodDto, type FoodSource, type FoodsExport } from '@kaloria/shared';
+import { SOURCE_LABELS, todayISO, type FoodSource, type FoodsExport } from '@kaloria/shared';
 import { api, errorMessage } from '../../lib/api';
 import { num } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { Alert, Badge, Button, Card, PageHeader, Sheet, Skeleton } from '../../components/ui';
 import { useToast } from '../../components/toast';
 import { DuplicatesCard, ReportsCard } from './AdminFoodsExtras';
+import { AiFoodWizard } from '../../components/AiFoodWizard';
 
 interface AdminFood {
   id: string;
@@ -48,9 +49,9 @@ interface ImportResult {
   failed: { index: number; name: string | null; error: string }[];
   failedCount: number;
 }
-type Scope = 'verified' | 'ai' | 'all';
+type Scope = 'user' | 'ai' | 'all';
 const SCOPES: [Scope, string][] = [
-  ['verified', 'Ellenőrzött'],
+  ['user', 'Felhasználói'],
   ['ai', 'AI ételek'],
   ['all', 'Mind'],
 ];
@@ -83,28 +84,23 @@ export function AdminFoodsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
-  const [scope, setScope] = useState<Scope>('verified');
+  const [scope, setScope] = useState<Scope>('user');
+  const [pending, setPending] = useState(false);
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Map<string, AdminFood>>(new Map());
   const [mergeOpen, setMergeOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<AdminFood[] | null>(null);
   const [genName, setGenName] = useState('');
-  const generate = useMutation({
-    mutationFn: (name: string) =>
-      api<{ food: FoodDto; existing: boolean }>('/foods/generate', { body: { name } }),
-    onSuccess: (r) => {
-      toast(r.existing ? `Már van ilyen: ${r.food.name}` : `AI-étel létrehozva: ${r.food.name}`, 'success');
-      setGenName('');
-      void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
-    },
-    onError: (e) => toast(errorMessage(e), 'error'),
-  });
+  const [wizard, setWizard] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportResult | null>(null);
 
   const list = useQuery({
-    queryKey: ['admin', 'foods', dq, scope, page],
-    queryFn: () => api<ListResp>(`/admin/foods?scope=${scope}&page=${page}&q=${encodeURIComponent(dq)}`),
+    queryKey: ['admin', 'foods', dq, scope, pending, page],
+    queryFn: () =>
+      api<ListResp>(
+        `/admin/foods?scope=${scope}&pending=${pending ? 1 : 0}&page=${page}&q=${encodeURIComponent(dq)}`,
+      ),
     placeholderData: keepPreviousData,
   });
   const refresh = () => {
@@ -164,7 +160,7 @@ export function AdminFoodsPage() {
   });
   const exportJson = useMutation({
     mutationFn: (ids?: string[]) =>
-      api<FoodsExport>('/admin/foods/export', { body: ids ? { ids } : { scope, q: dq } }),
+      api<FoodsExport>('/admin/foods/export', { body: ids ? { ids } : { scope, pending, q: dq } }),
     onSuccess: (r) => {
       download(`kaloria-etelek-${todayISO()}.json`, r);
       toast(`${r.items.length} tétel exportálva.`);
@@ -252,15 +248,15 @@ export function AdminFoodsPage() {
           <div>
             <p className="font-medium">AI-étel generálása név alapján</p>
             <p className="text-sm text-muted">
-              Vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell). Ha már van ilyen nevű étel,
-              azt használja; az újat közös, nem ellenőrzött AI-ételként menti.
+              Vonalkód nélküli, általános ételekhez (pl. banán, csirkemell). Az AI előbb rákérdez az
+              elkészítés módjára, méretre stb.; az újat közös, nem ellenőrzött AI-ételként menti.
             </p>
           </div>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (genName.trim().length >= 2) generate.mutate(genName.trim());
+              if (genName.trim().length >= 2) setWizard(genName.trim());
             }}
           >
             <input
@@ -274,12 +270,21 @@ export function AdminFoodsPage() {
             <Button
               type="submit"
               icon={<Sparkles className="h-4 w-4" />}
-              loading={generate.isPending}
               disabled={genName.trim().length < 2}
             >
               Generálás
             </Button>
           </form>
+          <AiFoodWizard
+            name={wizard}
+            onClose={() => setWizard(null)}
+            onCreated={(f, existing) => {
+              setWizard(null);
+              setGenName('');
+              toast(existing ? `Már van ilyen: ${f.name}` : `AI-étel létrehozva: ${f.name}`, 'success');
+              void qc.invalidateQueries({ queryKey: ['admin', 'foods'] });
+            }}
+          />
         </Card>
       )}
 
@@ -322,6 +327,19 @@ export function AdminFoodsPage() {
               </button>
             ))}
           </div>
+          <label className="flex items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5 accent-brand-600"
+              checked={pending}
+              onChange={(e) => {
+                setPending(e.target.checked);
+                setPage(0);
+                setSel(new Map());
+              }}
+            />
+            Csak az ellenőrzésre várók
+          </label>
           <label className="flex items-center gap-3 text-sm text-muted">
             <input
               type="checkbox"

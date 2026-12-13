@@ -5,6 +5,26 @@ a verziózás [Semantic Versioning](https://semver.org/lang/hu/).
 
 ## [Unreleased]
 
+## [2.5.0] – 2026-12-13
+
+### Új
+
+- Interaktív AI-étel: létrehozás előtt az AI pontosító kérdéseket tesz fel (elkészítés módja, melyik rész,
+  zsírtartalom…), a válasz gombbal vagy saját szöveggel adható meg. Ha már van ilyen nevű étel,
+  felajánlja a meglévőt, vagy kérésre másik változatot készít.
+  Csak arra kérdez, ami a tápértéket érdemben változtatja (érettségre, méretre nem); főzhető ételnél
+  (pl. csirkemell, rizs, burgonya) mindig rákérdez az elkészítés módjára, ha a név nem adja meg.
+- Darabos AI-ételnél egy étel készül kis / közepes / nagy darab adaggal (pl. Banán: kis db 90 g, db 120 g,
+  nagy db 150 g) – nem külön „kis” és „nagy” változat azonos tápértékkel.
+- Elkészítés módja mező az ételeknél (pl. nyers, roston sült, panírozott, olajban sült): az AI-ételeknél
+  mindig kitöltve, az adatlapon és a találati listában látszik, az űrlapon szerkeszthető.
+- Admin Ételadatbázis: „Felhasználói” és „AI ételek” fül külön, „Csak az ellenőrzésre várók” szűrővel. Az
+  AI-étel szerkesztés / ellenőrzés után is az AI ételek között marad.
+
+### Javítva
+
+- Étel szerkesztésekor a „db”-n kívüli egyedi egységek (pl. az adagbecslővel mentett szelet) elvesztek.
+
 ## [2.4.0] – 2026-12-12
 
 ### Új

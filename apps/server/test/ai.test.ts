@@ -6,6 +6,7 @@ import { makeApp } from './helpers.js';
 import { Client, ORIGIN, register } from './client.js';
 import { VirtualAuthenticator } from './virtual-authenticator.js';
 import { parseJsonLoose, strictJsonSchema } from '../src/ai/groq.js';
+import { pieceUnits, withoutSize, withPreparationQuestion } from '../src/routes/ai.js';
 import { cleanImage, sniffImage } from '../src/lib/image.js';
 
 // minimális JPEG: SOI, APP0 (JFIF), APP1 (Exif + GPS-szerű szöveg), COM, SOS, EOI
@@ -135,6 +136,23 @@ describe('képkezelés', () => {
   });
 });
 
+describe('AI-étel segédfüggvények', () => {
+  it('főzhető ételnél mindig rákérdez az elkészítés módjára', () => {
+    expect(withPreparationQuestion('csirkemell', [])[0]!.question).toBe('Hogyan készült?');
+    expect(withPreparationQuestion('Rántott csirkemell', [])).toEqual([]);
+    expect(withPreparationQuestion('banán', [])).toEqual([]);
+    const own = [{ question: 'Hogyan készült a hal?', options: ['sütve', 'főzve'] }];
+    expect(withPreparationQuestion('lazac', own)).toEqual(own);
+  });
+  it('a méret nem kerül a névbe; darabos adagok kis / közepes / nagy', () => {
+    expect(withoutSize('Nagy banán')).toBe('Banán');
+    expect(withoutSize('kis alma')).toBe('Alma');
+    expect(withoutSize('Banán')).toBe('Banán');
+    expect(pieceUnits(120, 90, 150).map((u) => u.unit)).toEqual(['kis db', 'db', 'nagy db']);
+    expect(pieceUnits(120, 130, 100).map((u) => u.unit)).toEqual(['db']);
+  });
+});
+
 describe('strict JSON séma', () => {
   it('minden objektum zárt és minden mező kötelező', () => {
     const js = strictJsonSchema(MealAnalysisSchema) as {
@@ -242,6 +260,87 @@ describe('AI végpontok', () => {
     );
   });
 
+  it('interaktív AI-étel: pontosító kérdések, a válaszok a generáláshoz mennek', async () => {
+    const cap: Captured[] = [];
+    const chicken = {
+      isFood: true,
+      name: 'Panírozott, olajban sült csirkemell',
+      basis: 'g',
+      kcal: 230,
+      protein: 20,
+      carbs: 10,
+      sugar: 0.5,
+      fat: 12,
+      satFat: 2,
+      fiber: 0.5,
+      salt: 0.9,
+      servingSize: null,
+      servingLabel: null,
+      preparation: 'panírozott, olajban sült',
+      pieceGrams: null,
+      pieceSmallGrams: null,
+      pieceLargeGrams: null,
+      confidence: 0.8,
+    };
+    const c = await setup(
+      undefined,
+      mockGroq(cap, (body) =>
+        (body.response_format as { json_schema: { name: string } }).json_schema.name === 'food_questions'
+          ? {
+              isFood: true,
+              questions: [
+                {
+                  question: 'Hogyan készült?',
+                  options: ['nyers', 'roston sült', 'panírozott, olajban sült'],
+                },
+                { question: 'Bőrrel?', options: ['bőr nélkül', 'bőrrel', 'bőr nélkül'] },
+                { question: 'Rossz kérdés', options: ['csak egy'] },
+              ],
+            }
+          : chicken,
+      ),
+    );
+    const q = await c.send('POST', '/api/foods/generate/questions', { name: 'csirkemell' });
+    expect(q.statusCode, q.body).toBe(200);
+    expect(q.json()).toEqual({
+      existing: null,
+      questions: [
+        { question: 'Hogyan készült?', options: ['nyers', 'roston sült', 'panírozott, olajban sült'] },
+        { question: 'Bőrrel?', options: ['bőr nélkül', 'bőrrel'] },
+      ],
+    });
+    const g = await c.send('POST', '/api/foods/generate', {
+      name: 'csirkemell',
+      answers: [{ question: 'Hogyan készült?', answer: 'panírozott, olajban sült' }],
+    });
+    expect(g.json()).toMatchObject({ existing: false, food: { preparation: 'panírozott, olajban sült' } });
+    expect(JSON.stringify(cap.at(-1)!.body!.messages)).toContain('Hogyan készült? →');
+
+    // ugyanez a név → a meglévőt ajánlja AI-hívás nélkül; force-szal mégis kérdez
+    const n = cap.length;
+    const again = (
+      await c.send('POST', '/api/foods/generate/questions', { name: 'PANÍROZOTT, olajban sült csirkemell' })
+    ).json();
+    expect(again.existing).toMatchObject({ id: g.json().food.id });
+    expect(cap).toHaveLength(n);
+    const forced = (
+      await c.send('POST', '/api/foods/generate/questions', {
+        name: 'panírozott, olajban sült csirkemell',
+        force: true,
+      })
+    ).json();
+    expect(forced.existing).toBeNull();
+    expect(cap).toHaveLength(n + 1);
+    // a generálás az AI által adott azonos nevű ételnél a meglévőt adja (nincs duplikátum)
+    const dup = (
+      await c.send('POST', '/api/foods/generate', {
+        name: 'csirkemell',
+        answers: [{ question: 'Hogyan készült?', answer: 'panírozott' }],
+      })
+    ).json();
+    expect(dup).toMatchObject({ existing: true, food: { id: g.json().food.id } });
+  });
+
   it('név alapú AI-étel: helyi találatnál nincs AI-hívás, újnál mentjük', async () => {
     const cap: Captured[] = [];
     const banana = {
@@ -258,7 +357,10 @@ describe('AI végpontok', () => {
       salt: 0,
       servingSize: 120,
       servingLabel: '1 közepes banán',
+      preparation: 'Nyers',
       pieceGrams: 120,
+      pieceSmallGrams: 90,
+      pieceLargeGrams: 150,
       confidence: 0.9,
     };
     const c = await setup(
@@ -268,8 +370,18 @@ describe('AI végpontok', () => {
     const r1 = (await c.send('POST', '/api/foods/generate', { name: 'banán' })).json();
     expect(r1).toMatchObject({ existing: false, food: { name: 'Banán', source: 'ai', kcal: 89 } });
     // darabos étel: az alapadag 1 db (nem „1 adag = 1 g”)
-    expect(r1.food.units).toEqual([{ unit: 'db', label: 'közepes', grams: 120 }]);
+    // egy étel, három adagmérettel (nem külön „kis/nagy banán”)
+    expect(r1.food.units).toEqual(
+      expect.arrayContaining([
+        { unit: 'kis db', label: 'kicsi', grams: 90 },
+        { unit: 'db', label: 'közepes', grams: 120 },
+        { unit: 'nagy db', label: 'nagy', grams: 150 },
+      ]),
+    );
+    expect(r1.food.units).toHaveLength(3);
     expect(r1.food.servingSize).toBeNull();
+    expect(r1.food.preparation).toBe('nyers');
+    expect(JSON.stringify(cap[0]!.body!.messages)).toMatch(/panírozott, olajban sült/);
     expect((cap[0]!.body!.response_format as { json_schema: { name: string } }).json_schema.name).toBe(
       'generic_food',
     );
@@ -278,12 +390,26 @@ describe('AI végpontok', () => {
     expect(cap).toHaveLength(1);
     const list = (await c.get('/api/admin/foods?scope=ai')).json();
     expect(list.items.map((i: { name: string }) => i.name)).toEqual(['Banán']);
+    // ellenőrzésre vár; az AI-étel a felhasználói ételek közé nem kerül, ellenőrzés után sem
+    expect((await c.get('/api/admin/foods?scope=ai&pending=1')).json().total).toBe(1);
+    expect((await c.get('/api/admin/foods?scope=user')).json().total).toBe(0);
+    const f = r1.food;
+    const upd = await c.send('PUT', `/api/foods/${f.id}`, {
+      ...f,
+      verified: undefined,
+      kcal: 90,
+      source: 'own',
+    });
+    expect(upd.json().food).toMatchObject({ source: 'ai', verified: true, kcal: 90 });
+    expect((await c.get('/api/admin/foods?scope=ai&pending=1')).json().total).toBe(0);
+    expect((await c.get('/api/admin/foods?scope=ai')).json().total).toBe(1);
+    expect((await c.get('/api/admin/foods?scope=user')).json().total).toBe(0);
   });
 
   it('AI-étel: nem darabos ételnél 100 g az alapadag, a darabszámnak tűnő adagot eldobjuk', async () => {
     const chicken = {
       isFood: true,
-      name: 'Natúr csirkemell',
+      name: 'Roston sült csirkemell',
       basis: 'g',
       kcal: 110,
       protein: 23,
@@ -295,7 +421,10 @@ describe('AI végpontok', () => {
       salt: 0.2,
       servingSize: 1,
       servingLabel: '1 db',
+      preparation: 'roston sült',
       pieceGrams: null,
+      pieceSmallGrams: null,
+      pieceLargeGrams: null,
       confidence: 0.9,
     };
     const c = await setup(
@@ -304,7 +433,8 @@ describe('AI végpontok', () => {
     );
     const r = (await c.send('POST', '/api/foods/generate', { name: 'csirkemell' })).json();
     expect(r.food).toMatchObject({
-      name: 'Natúr csirkemell',
+      name: 'Roston sült csirkemell',
+      preparation: 'roston sült',
       servingSize: null,
       servingLabel: null,
       units: [],

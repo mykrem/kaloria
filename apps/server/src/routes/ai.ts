@@ -6,6 +6,8 @@ import {
   AI_TEXT_MAX,
   GenericFoodSchema,
   LabelAnalysisSchema,
+  FoodAnswersSchema,
+  FoodQuestionsSchema,
   MealAnalysisSchema,
   PortionEstimateSchema,
   TranslationSchema,
@@ -52,11 +54,32 @@ const GENERIC_SYSTEM =
   ' Feladat: egy általános, vonalkód nélküli élelmiszer (pl. gyümölcs, zöldség, hús, alapétel) jellemző ' +
   'tápértéke 100 g-ra (italnál 100 ml-re, basis=ml), átlagos, megbízható táblázati értékek alapján. ' +
   'A name rövid, általános magyar név legyen, egyes számban, nagy kezdőbetűvel (pl. „Banán”, ' +
-  '„Natúr csirkemell”). Ha nyers és elkészített forma is szóba jön, a név alapján a valószínűbbet válaszd, ' +
-  'és ha fontos, tedd a névbe (pl. „Főtt rizs”). Ha darabonként szokás enni (pl. banán, tojás, alma, ' +
-  'zsemle), a pieceGrams egy közepes darab tömege GRAMMBAN (banán ≈ 120), servingSize=null. Ha nem darabos ' +
+  '„Roston sült csirkemell”). Ha nyers és elkészített forma is szóba jön, a név alapján a valószínűbbet ' +
+  'válaszd; ha a névből nem derül ki, húsnál, halnál, köretnél a nyerset. Az elkészítés módját, ha nem ' +
+  'nyers, tedd a névbe is (pl. „Főtt rizs”, „Rántott csirkemell”). A preparation MINDIG legyen kitöltve: ' +
+  'az elkészítés módja röviden, kisbetűvel – pl. „nyers”, „főtt”, „párolt”, „roston sült”, „sütőben sült”, ' +
+  '„olajban sült”, „panírozott, olajban sült”, „füstölt”, „szárított”; feldolgozott, kész ételnél a ' +
+  'jellemző (pl. „sütőben sült, kenyér”). A tápérték ehhez az állapothoz tartozzon. Ha darabonként szokás enni (pl. banán, tojás, alma, ' +
+  'zsemle), a pieceGrams egy közepes, a pieceSmallGrams egy kis, a pieceLargeGrams egy nagy darab tömege ' +
+  'GRAMMBAN (banán ≈ 90 / 120 / 150), servingSize=null. A méret sosem kerül a névbe (nem „Nagy banán”, ' +
+  'hanem „Banán”): a tápérték 100 g-ra azonos, a méretet az adagok kezelik. Ha nem darabos ' +
   '(pl. csirkemell, rizs, túró, tej), pieceGrams=null és servingSize=null (az alapadag 100 g / 100 ml). ' +
   'A servingSize sosem darabszám. Ha nem étel, isFood=false.';
+
+const QUESTIONS_SYSTEM =
+  SYSTEM_BASE +
+  ' Feladat: a felhasználó egy általános ételt akar felvenni az adatbázisba név alapján. Mielőtt a tápértékét ' +
+  'megadnád, tegyél fel legfeljebb 4 rövid pontosító kérdést arról, ami ÉRDEMBEN befolyásolja a tápértéket ' +
+  'vagy az adagot, és a névből nem derül ki. Főzhető ételnél (hús, hal, tojás, burgonya, rizs, tészta, ' +
+  'hüvelyes, gabona, főzni szokott zöldség) az ELSŐ kérdés MINDIG az elkészítés módja, kivéve ha a név már ' +
+  'megadja (pl. „rántott”, „főtt”). Tipikusan: elkészítés módja (húsnál, halnál, zöldségnél, ' +
+  'köretnél: nyers, főtt, párolt, roston sült, sütőben sült, panírozott és olajban sült…), melyik része ' +
+  '(pl. csirkemell / comb, bőrrel vagy bőr nélkül), zsírtartalom (tejtermék, darált hús), édesítés, ' +
+  'töltelék. NE kérdezz a méretre vagy darabszámra (a kis / közepes / nagy adagot külön kezeljük), és semmire, ' +
+  'ami a 100 g-ra vetített tápértéket alig változtatja (érettség, szín, fajta, származás, márka). A nyersen ' +
+  'fogyasztott gyümölcsnél, zöldségnél általában nincs mit kérdezni. Minden kérdéshez 2–6 rövid, magyar, kisbetűs ' +
+  'válaszlehetőség, a leggyakoribb elöl. Ha a név már egyértelmű (pl. „roston sült csirkemell bőr nélkül”), ' +
+  'ne kérdezz rá újra; ha semmi nem kérdéses, a questions üres. Ha nem étel, isFood=false.';
 
 const PORTION_SYSTEM =
   SYSTEM_BASE +
@@ -73,6 +96,51 @@ const LABEL_SYSTEM =
   'Ha nátrium van megadva, só = nátrium × 2,5. Olvasd le a nevet, márkát, vonalkódot (ha látszik), ' +
   'adagméretet, összetevőket és allergéneket (magyarul). Nem olvasható értéknél null és figyelmeztetés. ' +
   'Ha nem tápérték-címke látható, isLabel=false.';
+
+const COOKABLE =
+  /csirk|pulyk|kacs|liba|sertés|disznó|marha|borjú|bárány|vadhús|hús|mell|comb|szárny|karaj|tarja|oldalas|darált|kolbász|virsli|hal|lazac|tonhal|ponty|harcsa|tőkehal|garnéla|rák|tojás|burgonya|krumpli|batáta|rizs|tészta|spagetti|makaróni|bab|lencse|csicseriborsó|köles|bulgur|kuszkusz|quinoa|kukorica|brokkoli|karfiol|cukkini|padlizsán|gomba|spárga|tök/iu;
+const PREPARED =
+  /nyers|főtt|párolt|sült|rántott|panírozott|grillezett|roston|pirított|füstölt|szárított|befőtt|konzerv|párolt|buggyantott|tükör|rántotta/iu;
+const PREP_Q = /elkészít|készül|hogyan (?:készült|eszed|fogyasztod)|sütve|főzve|nyersen/iu;
+
+/**
+ * Főzhető ételnél az elkészítés módja számít (pl. csirkemell): ha az AI nem kérdezett rá, és a név sem adja
+ * meg, a szokásos kérdést tesszük az elejére.
+ */
+export function withPreparationQuestion(name: string, qs: { question: string; options: string[] }[]) {
+  if (!COOKABLE.test(name) || PREPARED.test(name) || qs.some((q) => PREP_Q.test(q.question))) return qs;
+  return [
+    {
+      question: 'Hogyan készült?',
+      options: [
+        'nyers',
+        'főtt / párolt',
+        'roston / grillen sült',
+        'sütőben sült',
+        'olajban sült',
+        'panírozott, rántott',
+      ],
+    },
+    ...qs,
+  ];
+}
+
+/** A méret nem része a névnek („Nagy banán” → „Banán”): a darabméretek adagként szerepelnek. */
+export function withoutSize(name: string): string {
+  const n = name.trim().replace(/^(kis|kicsi|közepes|nagy|nagyobb|kisebb|óriás)\s+/iu, '');
+  return n ? n.charAt(0).toLocaleUpperCase('hu') + n.slice(1) : name.trim();
+}
+
+/** Darabos étel adagjai: kis db / db (közepes) / nagy db – csak az értelmes, növekvő méretek. */
+export function pieceUnits(medium: number, small: number | null, large: number | null) {
+  const m = Math.round(medium);
+  const out = [{ unit: 'db', label: 'közepes', grams: m }];
+  if (small && small >= 2 && small < m)
+    out.unshift({ unit: 'kis db', label: 'kicsi', grams: Math.round(small) });
+  if (large && large > m && large <= m * 4)
+    out.push({ unit: 'nagy db', label: 'nagy', grams: Math.round(large) });
+  return out;
+}
 
 function checkMeal(a: MealAnalysis): MealAnalysis {
   const warnings = [...a.warnings];
@@ -215,16 +283,60 @@ export async function aiRoutes(app: FastifyInstance) {
    * Név alapú AI-étel (vonalkód nélküli, általános ételekhez). Ha a helyi adatbázisban már van ilyen nevű,
    * azt adjuk vissza AI-hívás nélkül; az újat közös AI-ételként mentjük.
    */
-  app.post('/api/foods/generate', { ...pre, config: aiLimit }, async (req) => {
-    const { name } = parse(z.object({ name: z.string().trim().min(2).max(80) }), req.body);
+  /**
+   * Interaktív AI-étel, 1. lépés: ha már van ilyen nevű étel, azt adjuk (AI-hívás nélkül, hacsak a
+   * felhasználó nem kér mégis új változatot: force); különben az AI pontosító kérdései.
+   */
+  app.post('/api/foods/generate/questions', { ...pre, config: aiLimit }, async (req) => {
+    const { name, force } = parse(
+      z.object({ name: z.string().trim().min(2).max(80), force: z.boolean().default(false) }),
+      req.body,
+    );
     const uid = req.user!.id;
-    const existing = await app.foods.findByName(name, uid);
-    if (existing) return { food: (await app.foods.toDto([existing], uid))[0], existing: true };
+    if (!force) {
+      const existing = await app.foods.findByName(name, uid);
+      if (existing) return { existing: (await app.foods.toDto([existing], uid))[0], questions: [] };
+    }
+    const r = await llm.call({
+      kind: 'generate',
+      userId: uid,
+      system: QUESTIONS_SYSTEM,
+      text: `Élelmiszer neve: """${name}"""`,
+      schema: FoodQuestionsSchema,
+      schemaName: 'food_questions',
+      maxOutputTokens: 800,
+      reasoning: 'low',
+    });
+    if (!r.data.isFood) throw badRequest(`A(z) „${name}” nem ismerhető fel ételként.`);
+    const questions = withPreparationQuestion(
+      name,
+      r.data.questions
+        .map((q) => ({ question: q.question.trim(), options: [...new Set(q.options.map((o) => o.trim()))] }))
+        .filter((q) => q.question && q.options.length >= 2),
+    ).slice(0, 4);
+    return { existing: null, questions };
+  });
+
+  app.post('/api/foods/generate', { ...pre, config: aiLimit }, async (req) => {
+    const { name, answers } = parse(
+      z.object({ name: z.string().trim().min(2).max(80), answers: FoodAnswersSchema.optional() }),
+      req.body,
+    );
+    const uid = req.user!.id;
+    // pontosítás nélkül (régi kliens / gyors út) a meglévő azonos nevűt adjuk
+    if (!answers) {
+      const existing = await app.foods.findByName(name, uid);
+      if (existing) return { food: (await app.foods.toDto([existing], uid))[0], existing: true };
+    }
+    const clarified = answers?.length
+      ? `\nA felhasználó pontosításai (ezek szerint add meg a nevet, az elkészítés módját, az adagot és a ` +
+        `tápértéket):\n${answers.map((a) => `- ${a.question} → """${a.answer}"""`).join('\n')}`
+      : '';
     const r = await llm.call({
       kind: 'generate',
       userId: uid,
       system: GENERIC_SYSTEM,
-      text: `Élelmiszer neve: """${name}"""`,
+      text: `Élelmiszer neve: """${name}"""${clarified}`,
       schema: GenericFoodSchema,
       schemaName: 'generic_food',
       maxOutputTokens: 1200,
@@ -232,6 +344,7 @@ export async function aiRoutes(app: FastifyInstance) {
     });
     const g = r.data;
     if (!g.isFood || !g.name.trim()) throw badRequest(`A(z) „${name}” nem ismerhető fel ételként.`);
+    g.name = withoutSize(g.name);
     const again = await app.foods.findByName(g.name, uid);
     if (again) return { food: (await app.foods.toDto([again], uid))[0], existing: true };
     const piece = Boolean(g.pieceGrams && g.pieceGrams >= 2);
@@ -250,8 +363,9 @@ export async function aiRoutes(app: FastifyInstance) {
         // alapadag: darabos ételnél 1 db, különben 100 g/ml (a túl kicsi „adag” valójában darabszám volt)
         servingSize: !piece && g.servingSize && g.servingSize >= 20 ? g.servingSize : null,
         servingLabel: !piece && g.servingSize && g.servingSize >= 20 ? g.servingLabel || null : null,
+        preparation: g.preparation.trim().toLowerCase() || null,
         confidence: Math.min(g.confidence, 0.75),
-        units: piece ? [{ unit: 'db', label: 'közepes', grams: Math.round(g.pieceGrams!) }] : [],
+        units: piece ? pieceUnits(g.pieceGrams!, g.pieceSmallGrams, g.pieceLargeGrams) : [],
       },
       uid,
     );

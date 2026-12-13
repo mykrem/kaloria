@@ -348,6 +348,14 @@ test('szöveges AI-rögzítés (mock Groq): becslés naplóba, adatbázisba nem;
   await page.goto('/kereses');
   await page.getByLabel('AI-étel neve').fill('banán');
   await page.getByRole('button', { name: 'AI-étel', exact: true }).click();
+  // pontosító kérdések: válasz gombbal vagy saját szöveggel
+  const wiz = page.getByRole('dialog', { name: 'AI-étel: banán' });
+  await expect(wiz.getByText('Hogyan eszed?')).toBeVisible();
+  await expect(wiz.getByText(/Mekkora|érett/)).toHaveCount(0);
+  await wiz.getByRole('button', { name: 'nyersen' }).click();
+  await expect(wiz.getByRole('button', { name: 'nyersen' })).toHaveAttribute('aria-pressed', 'true');
+  await snap(page, '08b-ai-etel-kerdesek');
+  await wiz.getByRole('button', { name: 'Étel létrehozása' }).click();
   const dlg = page.getByRole('dialog', { name: 'Banán' });
   await expect(dlg).toBeVisible();
   await expect(dlg.getByText('89')).toBeVisible();
@@ -355,7 +363,12 @@ test('szöveges AI-rögzítés (mock Groq): becslés naplóba, adatbázisba nem;
   await expect(dlg).toBeHidden();
   await page.getByLabel('AI-étel neve').fill('BANÁN');
   await page.getByRole('button', { name: 'AI-étel', exact: true }).click();
-  await expect(page.getByText('Már van ilyen étel: Banán')).toBeVisible();
+  const wiz2 = page.getByRole('dialog', { name: 'AI-étel: BANÁN' });
+  await expect(wiz2.getByText('Már van ilyen étel az adatbázisban:')).toBeVisible();
+  await wiz2.getByRole('button', { name: 'Megnyitás' }).click();
+  await expect(page.getByText('Meglévő étel: Banán')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Banán' })).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('menü mentése és rögzítése; AI-étel alapadagja; AI-adagbecslés; hibajelzés', async () => {
@@ -386,6 +399,13 @@ test('menü mentése és rögzítése; AI-étel alapadagja; AI-adagbecslés; hib
   const dlg = page.getByRole('dialog', { name: 'Banán' });
   await expect(dlg.getByLabel('Mennyiség')).toHaveValue('1');
   await expect(dlg.getByLabel('Mértékegység')).toHaveValue('db');
+  await expect(dlg.getByTestId('food-preparation')).toHaveText('Elkészítés: nyers');
+  // egy banán, az adagoknál kis / közepes / nagy darab
+  await expect(dlg.getByLabel('Mértékegység').locator('option')).toContainText([
+    /kis db \(90 g\)/,
+    /darab \(120 g\)/,
+    /nagy db \(150 g\)/,
+  ]);
 
   // AI-adagbecslés → gramm, majd mentés egyedi egységként
   await dlg.getByText('Mennyi egy adag?').click();
@@ -455,13 +475,13 @@ test('PWA: manifest, service worker, offline újraindítás gyorsítótárból',
     timeout: 15_000,
   });
   await page.reload(); // a SW már kezeli az API-kéréseket → gyorsítótárba kerülnek
-  await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Rántott csirkemell/ }).first()).toBeVisible();
 
   // a szerver elérhetetlen (a Chromium a context.route-ot a service worker kéréseire is alkalmazza)
   await context.route('**/api/**', (route) => route.abort('internetdisconnected'));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Ma' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('button', { name: /Rántott csirkemell/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Rántott csirkemell/ }).first()).toBeVisible();
   await context.unroute('**/api/**');
 });
 
@@ -516,7 +536,7 @@ test('admin: mentés készítése; adatexport', async () => {
   // ételadatbázis: tömeges export, import, törlés – törlés után a fülön marad
   await page.getByRole('link', { name: /Ételadatbázis/ }).click();
   await expect(page.getByTestId('admin-foods')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Ellenőrzött', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Felhasználói', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
@@ -531,6 +551,13 @@ test('admin: mentés készítése; adatexport', async () => {
   await page.getByTestId('reports-card').getByRole('button', { name: 'Javítva' }).click();
   await expect(page.getByTestId('reports-card')).toContainText('Nincs nyitott jelzés.');
   await expect(page.getByTestId('duplicates-card')).toBeVisible();
+  // AI-ételek külön fülön; csak az ellenőrzésre várók szűrővel
+  await page.getByRole('tab', { name: 'AI ételek' }).click();
+  await page.getByRole('checkbox', { name: 'Csak az ellenőrzésre várók' }).check();
+  await expect(page.getByTestId('admin-foods').getByText('Banán', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Felhasználói' }).click();
+  await expect(page.getByTestId('admin-foods').getByText('Banán', { exact: true })).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Csak az ellenőrzésre várók' }).uncheck();
   const exp = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export (JSON)' }).click();
   expect((await exp).suggestedFilename()).toMatch(/^kaloria-etelek-.*\.json$/);

@@ -23,6 +23,7 @@ export function FoodRow({
           <p className="truncate font-medium">{f.name}</p>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
             {f.brand && <span className="truncate">{f.brand}</span>}
+            {f.preparation && <span className="truncate">{f.preparation}</span>}
             {f.verified && f.source !== 'recipe' ? (
               <VerifiedBadge />
             ) : (

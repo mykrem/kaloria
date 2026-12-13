@@ -85,6 +85,7 @@ export class FoodService {
       density: null,
       ingredients: f.ingredients,
       allergens: f.allergens,
+      preparation: null,
       imageUrl: f.imageUrl,
       units: [],
       mine: false,
@@ -146,6 +147,7 @@ export class FoodService {
       density: r.density,
       ingredients: r.ingredients,
       allergens: r.allergens,
+      preparation: r.preparation,
       imageUrl: r.imageUrl,
       units: units
         .filter((u) => u.foodId === r.id)
@@ -389,6 +391,7 @@ export class FoodService {
             density: input.density ?? null,
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
+            preparation: input.preparation ?? null,
             // minden tétel közös: a szerver minden felhasználója megtalálja
             shared: true,
             // amit a felhasználó maga visz fel vagy ellenőriz, az ellenőrzött; az AI-becslés nem
@@ -432,6 +435,7 @@ export class FoodService {
             density: input.density ?? null,
             ingredients: input.ingredients ?? null,
             allergens: input.allergens ?? null,
+            preparation: input.preparation ?? null,
             shared: true,
             // szerkesztés = ellenőrzés (pl. admin egy külső tételt javít)
             verified: input.verified ?? input.source !== 'ai',
@@ -571,6 +575,7 @@ export class FoodService {
           density: r.density,
           ingredients: r.ingredients,
           allergens: r.allergens,
+          preparation: r.preparation,
           confidence: r.confidence,
           units: units
             .filter((u) => u.foodId === r.id)

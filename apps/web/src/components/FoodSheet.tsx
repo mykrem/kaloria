@@ -131,6 +131,11 @@ export function FoodSheet({
             )}
             <div className="min-w-0 flex-1 space-y-1.5">
               {food.brand && <p className="text-sm text-muted">{food.brand}</p>}
+              {food.preparation && (
+                <p className="text-sm" data-testid="food-preparation">
+                  <span className="text-muted">Elkészítés:</span> {food.preparation}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {food.verified && food.source !== 'recipe' && <VerifiedBadge />}
                 <SourceBadge source={food.source} confidence={food.confidence} />

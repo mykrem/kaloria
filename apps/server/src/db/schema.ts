@@ -175,6 +175,8 @@ export const foods = pgTable(
     density: doublePrecision('density'),
     ingredients: text('ingredients'),
     allergens: text('allergens'),
+    /** elkészítés módja (pl. nyers, roston sült, panírozott, olajban sült) – főleg AI-ételeknél */
+    preparation: text('preparation'),
     externalId: text('external_id'),
     lang: text('lang'),
     /** ellenőrzött tápérték: felhasználó vitte fel / ellenőrizte (a külső tételek ellenőrzés után másolatként) */

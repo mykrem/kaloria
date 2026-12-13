@@ -20,15 +20,26 @@ import { MergeError, normalizeName } from '../foods/service.js';
 export async function adminFoodRoutes(app: FastifyInstance) {
   const pre = { preHandler: app.requireAdmin };
 
+  /**
+   * scope: user = a felhasználók által felvitt / ellenőrzött tételek (minden, ami nem AI), ai = AI-ételek
+   * (szerkesztés, ellenőrzés után is ott maradnak), all = mind. pending=1: csak az ellenőrzésre várók.
+   * A régi „verified” érték = user + ellenőrzött.
+   */
   const Filter = z.object({
     q: z.string().trim().max(100).default(''),
-    scope: z.enum(['verified', 'ai', 'all']).default('verified'),
+    scope: z.enum(['user', 'ai', 'all', 'verified']).default('user'),
+    pending: z
+      .union([z.boolean(), z.enum(['0', '1'])])
+      .transform((v) => v === true || v === '1')
+      .default(false),
   });
   type Filter = z.infer<typeof Filter>;
-  const whereOf = ({ q, scope }: Filter) => {
+  const whereOf = ({ q, scope, pending }: Filter) => {
     const conds = [];
+    if (scope === 'user' || scope === 'verified') conds.push(sql`${foods.source} <> 'ai'`);
     if (scope === 'verified') conds.push(eq(foods.verified, true));
     if (scope === 'ai') conds.push(eq(foods.source, 'ai'));
+    if (pending) conds.push(eq(foods.verified, false));
     if (q) {
       const n = `%${normalizeName(q).replace(/[%_]/g, '')}%`;
       const digits = q.replace(/\D/g, '');

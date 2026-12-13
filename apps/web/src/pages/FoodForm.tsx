@@ -31,6 +31,7 @@ export interface FoodPrefill {
   servingLabel?: string | null;
   ingredients?: string | null;
   allergens?: string | null;
+  preparation?: string | null;
   nutrients?: Partial<Record<NutrientKey, number | null>>;
   source?: 'own' | 'label' | 'ai';
   confidence?: number;
@@ -69,6 +70,9 @@ export function FoodFormPage({
   const [pieceGrams, setPieceGrams] = useState('');
   const [ingredients, setIngredients] = useState(prefill?.ingredients ?? '');
   const [allergens, setAllergens] = useState(prefill?.allergens ?? '');
+  const [preparation, setPreparation] = useState(prefill?.preparation ?? '');
+  // a „db”-n kívüli egyedi egységek (pl. az adagbecslővel mentett szelet) szerkesztéskor megmaradnak
+  const [otherUnits, setOtherUnits] = useState<FoodDto['units']>([]);
   const [source, setSource] = useState<'own' | 'label' | 'ai'>(prefill?.source ?? 'own');
   const [confidence, setConfidence] = useState(prefill?.confidence);
   const [scanBarcode, setScanBarcode] = useState(false);
@@ -100,6 +104,8 @@ export function FoodFormPage({
     setPieceGrams(fmt(f.units.find((u) => u.unit === 'db')?.grams));
     setIngredients(f.ingredients ?? '');
     setAllergens(f.allergens ?? '');
+    setPreparation(f.preparation ?? '');
+    setOtherUnits(f.units.filter((u) => u.unit !== 'db'));
     setVals(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, fmt(f[k])])) as Values);
   }, [existing.data]);
 
@@ -124,9 +130,13 @@ export function FoodFormPage({
         servingLabel: servingLabel || null,
         ingredients: ingredients || null,
         allergens: allergens || null,
+        preparation: preparation.trim() || null,
         source,
         confidence,
-        units: parseNum(pieceGrams) ? [{ unit: 'db', grams: parseNum(pieceGrams)! }] : [],
+        units: [
+          ...(parseNum(pieceGrams) ? [{ unit: 'db', grams: parseNum(pieceGrams)! }] : []),
+          ...otherUnits,
+        ],
         kcal: kcal ?? calc,
         protein: n('protein') ?? 0,
         carbs: n('carbs') ?? 0,
@@ -361,6 +371,14 @@ export function FoodFormPage({
           />
         </div>
         <Field label="Allergének" value={allergens} onChange={(e) => setAllergens(e.target.value)} />
+        <Field
+          label="Elkészítés módja"
+          value={preparation}
+          maxLength={120}
+          placeholder="pl. nyers, roston sült, panírozott, olajban sült"
+          hint="Melyik állapotra vonatkozik a tápérték."
+          onChange={(e) => setPreparation(e.target.value)}
+        />
       </Card>
 
       {dup && (

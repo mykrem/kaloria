@@ -58,6 +58,7 @@ describe('hozzáférés', () => {
     ['POST', '/api/ai/text'],
     ['POST', '/api/ai/label'],
     ['POST', '/api/foods/generate'],
+    ['POST', '/api/foods/generate/questions'],
     ['POST', '/api/ai/portion'],
     ['GET', '/api/templates'],
     ['POST', `/api/templates/${crypto.randomUUID()}/log`],

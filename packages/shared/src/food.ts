@@ -27,6 +27,8 @@ export interface FoodDto extends Nutrients {
   density: number | null;
   ingredients: string | null;
   allergens: string | null;
+  /** elkészítés módja (pl. nyers, roston sült) */
+  preparation: string | null;
   imageUrl: string | null;
   units: { unit: string; label: string | null; grams: number }[];
   /** a jelenlegi felhasználóé – szerkesztheti */
@@ -46,7 +48,9 @@ export function defaultPortion(
 ): { amount: number; unit: string } {
   if (f.usual && toBaseQty(f.usual.amount, f.usual.unit, f) !== null) return f.usual;
   if (f.servingSize && f.servingSize >= 5) return { amount: 1, unit: 'adag' };
-  if (f.units[0]) return { amount: 1, unit: f.units[0].unit };
+  // darabos ételnél a közepes darab (db) az alap, ha van kis / nagy is
+  const unit = f.units.find((u) => u.unit === 'db') ?? f.units[0];
+  if (unit) return { amount: 1, unit: unit.unit };
   return { amount: 100, unit: f.basis };
 }
 
@@ -74,6 +78,8 @@ export const FoodInputSchema = NutrientsSchema.extend({
   density: z.number().positive().max(5).nullish(),
   ingredients: z.string().trim().max(4000).nullish(),
   allergens: z.string().trim().max(500).nullish(),
+  /** elkészítés módja, pl. nyers, roston sült, panírozott és olajban sült */
+  preparation: z.string().trim().max(120).nullish(),
   shared: z.boolean().default(true),
   source: z.enum(['own', 'label', 'ai']).default('own'),
   /** alapból: minden, ami nem AI-becslés */

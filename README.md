@@ -16,8 +16,8 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
   az admin, utána meghívókóddal lehet regisztrálni
 - 🗣️ **Szöveges vagy diktált AI-rögzítés** [Groq](https://groq.com) modellel („reggelire 2 tojásos rántotta és
   egy kakaós csiga”): a tételeket a helyi adatbázisból számolja, a többi AI-becslésként csak a naplóba kerül
-- ✨ **Név alapú AI-étel** vonalkód nélküli, általános ételekhez (pl. banán, natúr csirkemell) a „Hiányzik egy
-  étel?” részben – elmentve, legközelebb kereshető
+- ✨ **Interaktív AI-étel** vonalkód nélküli, általános ételekhez (pl. banán, csirkemell) a „Hiányzik egy
+  étel?” részben: előbb rákérdez az elkészítés módjára, méretre stb., az elkészítés módját az ételnél tárolja
 - 🧹 **Duplikáció-ellenőrzés**: azonos név+márka (kis-/nagybetű és ékezet nélkül) vagy vonalkód esetén
   figyelmeztet, és felajánlja a meglévő ételt
 - 🏷️ **Tápérték beolvasása képről** (táblázat vagy szöveg) az étel felvitelénél és szerkesztésénél
@@ -38,7 +38,7 @@ Egy Raspberry Pi 4-en (arm64, 4 GB) is kényelmesen elfut Docker Compose-zal; ü
 - 🚩 **Hibás adat jelzése** ételenként; az admin a jelzéseket és a lehetséges duplikátumokat egy helyen kezeli
 - 📱 Telepíthető PWA (iOS-en is), **offline rögzítés automatikus szinkronnal**, világos/sötét téma
 - 💾 Export/import (CSV, JSON), teljes fióktörlés, napi automatikus mentés 14 napos megőrzéssel
-- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (szerkesztés, duplikátumok összevonása,
+- 🛠️ Admin felület külön oldalakkal: felhasználók és meghívók, ételadatbázis (felhasználói / AI ételek, ellenőrzésre várók, szerkesztés, duplikátumok összevonása,
   hibajelzések, tömeges törlés, JSON import/export), AI-kulcs és -limitek (0 = korlátlan), költségek, mentések, frissítés
 
 ## Telepítés (Raspberry Pi / Debian / Ubuntu)

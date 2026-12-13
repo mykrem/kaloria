@@ -83,7 +83,10 @@ const GENERIC = {
   salt: 0,
   servingSize: 120,
   servingLabel: '1 közepes banán',
+  preparation: 'nyers',
   pieceGrams: 120,
+  pieceSmallGrams: 90,
+  pieceLargeGrams: 150,
   confidence: 0.9,
 };
 const mock = createServer((req, res) => {
@@ -100,17 +103,29 @@ const mock = createServer((req, res) => {
         ? LABEL
         : name === 'generic_food'
           ? GENERIC
-          : name === 'portion_estimate'
-            ? { quantity: 64, perUnit: 32, count: 2, unit: 'szelet', confidence: 0.7, note: 'Átlagos szelet' }
-            : name === 'translation'
-              ? { english: 'food' }
-              : name === 'weekly_summary'
-                ? {
-                    headline: 'Kiegyensúlyozott hét',
-                    highlights: ['Átlagosan a cél közelében maradtál.'],
-                    suggestions: ['Egyél több rostot.'],
-                  }
-                : MEAL;
+          : name === 'food_questions'
+            ? {
+                isFood: true,
+                questions: [{ question: 'Hogyan eszed?', options: ['nyersen', 'szárítva', 'sütve'] }],
+              }
+            : name === 'portion_estimate'
+              ? {
+                  quantity: 64,
+                  perUnit: 32,
+                  count: 2,
+                  unit: 'szelet',
+                  confidence: 0.7,
+                  note: 'Átlagos szelet',
+                }
+              : name === 'translation'
+                ? { english: 'food' }
+                : name === 'weekly_summary'
+                  ? {
+                      headline: 'Kiegyensúlyozott hét',
+                      highlights: ['Átlagosan a cél közelében maradtál.'],
+                      suggestions: ['Egyél több rostot.'],
+                    }
+                  : MEAL;
     res.end(
       JSON.stringify({
         choices: [

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { cn } from '../lib/cn';
 import { BadgeCheck, Barcode, Loader2, Plus, Search as SearchIcon, Sparkles, WifiOff } from 'lucide-react';
 import { needsVerification, SOURCE_LABELS, type FoodDto, type SearchResult } from '@kaloria/shared';
@@ -10,6 +10,7 @@ import { defaultPortion, FoodRow } from '../components/FoodRow';
 import { VerifyPrompt } from '../components/VerifyPrompt';
 import { QuickLists } from '../components/QuickLists';
 import { FoodSheet, type AddPayload } from '../components/FoodSheet';
+import { AiFoodWizard } from '../components/AiFoodWizard';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { useToast } from '../components/toast';
 
@@ -58,25 +59,9 @@ export function SearchPage({
   const [initial, setInitial] = useState<{ amount: number; unit: string } | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
-  const qc = useQueryClient();
 
-  /** név alapú AI-étel (általános, vonalkód nélküli ételekhez); a helyi találatot választja, ha van */
-  async function generate(name: string) {
-    setGenerating(true);
-    try {
-      const r = await api<{ food: FoodDto; existing: boolean }>('/foods/generate', { body: { name } });
-      if (!r.existing) toast(`AI-étel létrehozva: ${r.food.name}`, 'success');
-      void qc.invalidateQueries({ queryKey: ['search'] });
-      void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
-      setInitial(null);
-      setSelected(r.food);
-    } catch (e) {
-      toast(errorMessage(e), 'error');
-    } finally {
-      setGenerating(false);
-    }
-  }
+  /** név alapú, interaktív AI-étel (általános, vonalkód nélküli ételekhez) */
+  const [wizard, setWizard] = useState<string | null>(null);
 
   useEffect(() => {
     const next = new URLSearchParams(params);
@@ -290,15 +275,10 @@ export function SearchPage({
             </Link>
             <button
               type="button"
-              disabled={generating}
-              onClick={() => void generate(dq)}
+              onClick={() => setWizard(dq)}
               className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-sm font-medium disabled:opacity-60"
             >
-              {generating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4 text-violet-600" />
-              )}
+              <Sparkles className="h-4 w-4 text-violet-600" />
               AI-étel: „{dq}”
             </button>
           </div>
@@ -330,6 +310,17 @@ export function SearchPage({
       />
 
       {scan && <BarcodeScanner onDetected={onBarcode} onClose={() => setScan(false)} />}
+
+      <AiFoodWizard
+        name={wizard}
+        onClose={() => setWizard(null)}
+        onCreated={(f, existing) => {
+          setWizard(null);
+          if (!existing) toast(`AI-étel létrehozva: ${f.name}`, 'success');
+          setInitial(null);
+          setSelected(f);
+        }}
+      />
 
       <FoodSheet
         food={selected}

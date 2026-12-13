@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { AiStatus, FoodDto, TemplateDto } from '@kaloria/shared';
-import { api, errorMessage } from '../lib/api';
+import { api } from '../lib/api';
 import { useToast } from './toast';
 import { Clock, DatabaseZap, Heart, Mic, Plus, Sparkles, TrendingUp } from 'lucide-react';
 import { useFavorites, useRecent, useTop, type QuickItem } from '../lib/diary';
 import { Button, Card, Skeleton } from './ui';
 import { FoodRow } from './FoodRow';
 import { TemplateList } from './TemplateList';
+import { AiFoodWizard } from './AiFoodWizard';
 import { cn } from '../lib/cn';
 
 type Tab = 'top' | 'recent' | 'fav';
@@ -122,59 +123,49 @@ export function QuickLists({
   );
 }
 
-/** Név alapú AI-étel a „Hiányzik egy étel?” kártyán. Ha már van ilyen nevű (kis-/nagybetű, ékezet nélkül), azt nyitja meg. */
+/** Név alapú, interaktív AI-étel a „Hiányzik egy étel?” kártyán: pontosító kérdések után készül el. */
 function AiFoodGenerator({ onCreated }: { onCreated: (f: FoodDto) => void }) {
   const status = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api<AiStatus>('/ai/status') });
   const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [wizard, setWizard] = useState<string | null>(null);
   const toast = useToast();
-  const qc = useQueryClient();
   if (!status.data?.configured) return null;
-  async function submit() {
-    setBusy(true);
-    try {
-      const r = await api<{ food: FoodDto; existing: boolean }>('/foods/generate', {
-        body: { name: name.trim() },
-      });
-      toast(
-        r.existing ? `Már van ilyen étel: ${r.food.name}` : `AI-étel létrehozva: ${r.food.name}`,
-        'success',
-      );
-      setName('');
-      void qc.invalidateQueries({ queryKey: ['search'] });
-      void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
-      onCreated(r.food);
-    } catch (e) {
-      toast(errorMessage(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
-    <form
-      className="flex gap-2 border-t border-line pt-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (name.trim().length >= 2) void submit();
-      }}
-    >
-      <input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Étel neve, pl. Banán"
-        aria-label="AI-étel neve"
-        maxLength={80}
-        className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-[16px] focus:border-brand-500 focus:outline-none"
-      />
-      <Button
-        type="submit"
-        variant="secondary"
-        icon={<Sparkles className="h-4 w-4 text-violet-600" />}
-        loading={busy}
-        disabled={name.trim().length < 2}
+    <>
+      <form
+        className="flex gap-2 border-t border-line pt-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim().length >= 2) setWizard(name.trim());
+        }}
       >
-        AI-étel
-      </Button>
-    </form>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Étel neve, pl. Csirkemell"
+          aria-label="AI-étel neve"
+          maxLength={80}
+          className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-[16px] focus:border-brand-500 focus:outline-none"
+        />
+        <Button
+          type="submit"
+          variant="secondary"
+          icon={<Sparkles className="h-4 w-4 text-violet-600" />}
+          disabled={name.trim().length < 2}
+        >
+          AI-étel
+        </Button>
+      </form>
+      <AiFoodWizard
+        name={wizard}
+        onClose={() => setWizard(null)}
+        onCreated={(f, existing) => {
+          setWizard(null);
+          setName('');
+          toast(existing ? `Meglévő étel: ${f.name}` : `AI-étel létrehozva: ${f.name}`, 'success');
+          onCreated(f);
+        }}
+      />
+    </>
   );
 }

@@ -121,7 +121,7 @@ describe('admin: ételek szerkesztése és összevonása', () => {
   it('tömeges export → import (módosítás + új), módosítás és törlés; receptben használt kimarad', async () => {
     const a = (await bela.send('POST', '/api/foods', food('Alma'))).json().food;
     const b = (await bela.send('POST', '/api/foods', food('Banán'))).json().food;
-    const ex = (await admin.send('POST', '/api/admin/foods/export', { scope: 'verified' })).json();
+    const ex = (await admin.send('POST', '/api/admin/foods/export', { scope: 'user' })).json();
     expect(ex.format).toBe('kaloria-foods');
     expect(ex.items.map((i: { name: string }) => i.name)).toEqual(['Alma', 'Banán']);
     expect(ex.items[0].units).toEqual([{ unit: 'db', label: null, grams: 50 }]);
@@ -152,7 +152,8 @@ describe('admin: ételek szerkesztése és összevonása', () => {
         await admin.send('POST', '/api/admin/foods/update', { ids: [korte.id], set: { verified: true } })
       ).json(),
     ).toEqual({ updated: 1 });
-    expect((await admin.get('/api/admin/foods?scope=verified&q=korte')).json().total).toBe(1);
+    expect((await admin.get('/api/admin/foods?scope=user&q=korte')).json().total).toBe(1);
+    expect((await admin.get('/api/admin/foods?scope=user&pending=1&q=korte')).json().total).toBe(0);
 
     // a receptben használt tétel nem törlődik
     const r = await bela.send('POST', '/api/recipes', {

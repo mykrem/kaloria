@@ -36,6 +36,13 @@
       "when": 1797100021471,
       "tag": "0004_meal_templates_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797163179686,
+      "tag": "0005_food_preparation",
+      "breakpoints": true
     }
   ]
 }
